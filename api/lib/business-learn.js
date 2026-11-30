@@ -23,6 +23,7 @@ import { ensureBookingBaseline } from './booking-seed.js';
 import { readMaps } from './google-places.js';
 import { readInstagram, igHandle } from './instagram-read.js';
 import { tolerantWrite, clockToMinutes, minutesToClock } from './setup-store.js';
+import { saveSources } from './source-store.js';
 
 const PAGES = ['/', '/services', '/menu', '/pricing', '/prices', '/service-menu', '/team', '/stylists', '/staff', '/about', '/faq', '/policies'];
 const DEFAULT_STAFF = 'Any available team member';
@@ -64,8 +65,11 @@ export async function readWebsite(websiteUrl) {
     .filter(u => u && u.origin === origin).map(u => u.toString());
   const candidates = [...new Set([...linked, ...PAGES.slice(1).map(p => origin + p)])].filter(u => u !== home.url).slice(0, 8);
   const pages = await Promise.all(candidates.map(u => fetchText(u, 6000)));
-  const parts = [`=== ${home.url} ===\n${htmlToText(home.html).slice(0, 14000)}`];
-  const seen = new Set([htmlToText(home.html).slice(0, 400)]);
+  const homeText = htmlToText(home.html);
+  const parts = [`=== ${home.url} ===\n${homeText.slice(0, 14000)}`];
+  // Each page on its own too, so every source can be stored separately (source-store.js).
+  const docs = [{ url: home.url, kind: 'website_page', text: homeText.slice(0, 14000) }];
+  const seen = new Set([homeText.slice(0, 400)]);
   for (const p of pages) {
     if (!p) continue;
     const t = htmlToText(p.html);
@@ -73,11 +77,12 @@ export async function readWebsite(websiteUrl) {
     if (t.length < 200 || seen.has(sig)) continue; // skip 404 look-alikes that echo the home page
     seen.add(sig);
     parts.push(`=== ${p.url} ===\n${t.slice(0, 9000)}`);
+    docs.push({ url: p.url, kind: 'website_page', text: t.slice(0, 9000) });
   }
   const title = (home.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
   const instagram = (home.html.match(/instagram\.com\/([A-Za-z0-9_.]{2,30})/i) || [])[1] || null;
   const allHtml = [home.html, ...pages.filter(Boolean).map(p => p.html)].join(' ');
-  return { url: home.url, title, instagram, links: siteLinks(allHtml), text: parts.join('\n\n').slice(0, 42000), pages: parts.length };
+  return { url: home.url, title, instagram, links: siteLinks(allHtml), text: parts.join('\n\n').slice(0, 42000), pages: parts.length, docs };
 }
 
 // Where the salon books today, and its socials — read from the links on its own pages.
@@ -672,6 +677,9 @@ export function learnedSay(profile, report, source = {}) {
 export async function learnBusiness(c, tenant, { website, notes, instagram, city, maps_url, llm } = {}) {
   const source = { website: null, notes: null, instagram: null, maps_url: null, google: null, instagram_profile: null };
   const chunks = [];
+  // Every raw source, kept for re-reading and citation (source-store.js). Storing never blocks learning.
+  const docs = [];
+  let siteDocs = [];
   let readError = null;
   // Google Maps first: it can also hand us the website the owner didn't type.
   if (maps_url) {
@@ -687,16 +695,21 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
         p.hours.length ? `Hours: ${p.hours.join('; ')}` : '', p.summary, p.rating ? `Rating ${p.rating} from ${p.reviews_count} reviews` : '',
         ...p.reviews.map(r => `Review (${r.rating}★): ${r.text}`)].filter(Boolean).join('\n'));
       if (!website && p.website) website = p.website;
+      docs.push({ kind: 'google_profile', url: source.maps_url, text: chunks[chunks.length - 1] });
+      if (p.reviews?.length) docs.push({ kind: 'google_review', text: p.reviews.map(r => `(${r.rating}★) ${r.text}`).join('\n') });
     }
   } else if (instagram) source.instagram_profile = await readInstagram(instagram);
   if (website) {
-    try { const site = await readWebsite(website); source.website = site.url; source.instagram = site.instagram; source.links = site.links || null; chunks.push(site.text); }
+    try { const site = await readWebsite(website); source.website = site.url; source.instagram = site.instagram; source.links = site.links || null; chunks.push(site.text); siteDocs = site.docs || []; }
     catch (e) { readError = e.message; }
   }
-  if (notes && String(notes).trim()) { source.notes = String(notes).slice(0, 20000); chunks.push(`=== MENU / NOTES FROM THE OWNER ===\n${source.notes}`); }
+  if (notes && String(notes).trim()) { source.notes = String(notes).slice(0, 20000); chunks.push(`=== MENU / NOTES FROM THE OWNER ===\n${source.notes}`); docs.push({ kind: 'menu_notes', text: source.notes }); }
   if (instagram) source.instagram = String(instagram).replace(/^@|https?:\/\/(www\.)?instagram\.com\//g, '').replace(/\/.*$/, '').slice(0, 40) || source.instagram;
   if (source.instagram_profile?.read) chunks.push(`=== INSTAGRAM @${source.instagram_profile.handle} ===\n${source.instagram_profile.followers ?? '?'} followers, ${source.instagram_profile.posts ?? '?'} posts`);
   if (city) chunks.push(`=== LOCATION (from the owner) ===\n${String(city).slice(0, 120)}`);
+  const storeDocs = [...siteDocs, ...docs];
+  if (source.instagram_profile?.read) storeDocs.push({ kind: 'instagram_profile', url: source.instagram ? `https://www.instagram.com/${source.instagram}` : null, text: `@${source.instagram_profile.handle} · ${source.instagram_profile.followers ?? '?'} followers · ${source.instagram_profile.posts ?? '?'} posts` });
+  if (city) storeDocs.push({ kind: 'location', text: String(city).slice(0, 120) });
   if (!chunks.length || (!source.website && !source.notes && !source.google?.ok)) {
     // Keep the Maps link even when it can't be read yet — the growth plan reads it later.
     if (source.maps_url && !tenant.gmb_url) { try { await c.from('tenants').update({ gmb_url: source.maps_url }).eq('id', tenant.id); } catch (_) {} }
@@ -709,6 +722,8 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
     return { ok: false, error: readError || mapsMiss || 'Give me your website or paste your menu.', say, saved_maps: !!source.maps_url };
   }
   const corpus = chunks.join('\n\n');
+  // Keep the raw sources before the model runs: a model timeout or a failed save can no longer lose them.
+  const stored = await saveSources(c, tenant.id, storeDocs);
   let raw = await understand({ name: tenant.name, businessMode: tenant.business_mode || 'salon', corpus, llm });
   let usedBrain = !!raw;
   if (!raw) raw = { services: heuristicServices(corpus), city: city || null };
@@ -716,5 +731,5 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   if (!profile.city && city) profile.city = String(city).slice(0, 80);
   const report = await applyProfile(c, tenant, profile, { source });
   const { say, suggestions } = learnedSay(profile, report, source);
-  return { ok: !report.failed, ...(report.failed ? { error: 'save_failed_nothing_written' } : {}), used_brain: usedBrain, read_error: readError, source, profile, report, say, suggestions };
+  return { ok: !report.failed, ...(report.failed ? { error: 'save_failed_nothing_written' } : {}), used_brain: usedBrain, read_error: readError, source, profile, report, say, suggestions, sources: stored };
 }
