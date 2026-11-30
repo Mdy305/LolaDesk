@@ -1,6 +1,6 @@
 /**
  * POST /api/onboarding/learn   (Authorization: Bearer <owner token>)
- *   { website?, maps_url?, instagram?, notes?, city? }
+ *   { website?, booking_link?, maps_url?, instagram?, notes?, city? }
  * → { ok, say, suggestions, profile, report }
  * Lola reads the salon's website and/or pasted menu and writes what she
  * learned into the real tables (see lib/business-learn.js). Runs to
@@ -34,6 +34,7 @@ export default async function handler(req, res) {
       instagram: String(body.instagram || '').trim().slice(0, 80),
       city: String(body.city || '').trim().slice(0, 120),
       maps_url: String(body.maps_url || body.google_maps || '').trim().slice(0, 600),
+      booking_link: String(body.booking_link || body.booking || '').trim().slice(0, 300),
     });
     // Right after learning the salon, Lola drafts her 30-day plan to fill the chairs.
     if (out.ok) {

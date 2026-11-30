@@ -11,7 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 
-export const SOURCE_KINDS = ['website_page', 'google_profile', 'google_review', 'instagram_profile', 'menu_notes', 'location'];
+export const SOURCE_KINDS = ['website_page', 'booking_page', 'google_profile', 'google_review', 'instagram_profile', 'menu_notes', 'location'];
 const MAX_TEXT = 200000;   // per source, characters — bounds row size
 const MAX_SOURCES = 40;    // per call — bounds work per onboarding run
 

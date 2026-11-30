@@ -7,7 +7,7 @@
 create table if not exists public.tenant_sources (
   tenant_id     uuid        not null references public.tenants(id) on delete cascade,
   source_key    text        not null,
-  kind          text        not null check (kind in ('website_page','google_profile','google_review','instagram_profile','menu_notes','location')),
+  kind          text        not null check (kind in ('website_page','booking_page','google_profile','google_review','instagram_profile','menu_notes','location')),
   url           text,
   content_hash  text        not null,
   raw_text      text        not null,

@@ -89,6 +89,34 @@ export async function readWebsite(websiteUrl) {
 const BOOKING_HOSTS = /(vagaro\.com|booksy\.com|square\.site|squareup\.com\/appointments|book\.squareup\.com|glossgenius\.com|fresha\.com|joinblvd\.com|blvd\.app|mindbodyonline\.com|clients\.mindbodyonline|schedulicity\.com|styleseat\.com|acuityscheduling\.com|calendly\.com|setmore\.com|zenoti\.com|phorest\.com|timely\.com|gettimely\.com|salonbiz|meevo|rosysalonsoftware|saloniq|shedul)/i;
 const SYSTEM_NAMES = [[/vagaro/i, 'Vagaro'], [/booksy/i, 'Booksy'], [/square/i, 'Square'], [/glossgenius/i, 'GlossGenius'], [/fresha|shedul/i, 'Fresha'], [/joinblvd|blvd\.app/i, 'Boulevard'], [/mindbody/i, 'Mindbody'], [/schedulicity/i, 'Schedulicity'], [/styleseat/i, 'StyleSeat'], [/acuity/i, 'Acuity'], [/calendly/i, 'Calendly'], [/setmore/i, 'Setmore'], [/zenoti/i, 'Zenoti'], [/phorest/i, 'Phorest'], [/timely/i, 'Timely'], [/salonbiz/i, 'SalonBiz'], [/meevo/i, 'Meevo'], [/rosy/i, 'Rosy'], [/saloniq/i, 'SalonIQ']];
 const systemName = (url) => (url ? (SYSTEM_NAMES.find(([re]) => re.test(url)) || [null, null])[1] : null);
+
+/**
+ * Read the page clients actually book on (Vagaro, Square, Boulevard, …).
+ * Many of these are script apps that draw the menu in the browser: when the
+ * server gets no real text we say so (reason 'script_rendered') instead of
+ * guessing services. Never throws.
+ * → { ok, url, system, title, text, reason }
+ */
+export async function readBookingPage(bookingUrl) {
+  try {
+    let base = '';
+    try { base = safePublicUrl(bookingUrl); } catch { base = ''; }
+    if (!base) return { ok: false, reason: 'bad_url', url: null, system: null };
+    const page = await fetchText(base, 9000);
+    if (!page) return { ok: false, reason: 'unreachable', url: base, system: systemName(base) };
+    const system = systemName(page.url) || systemName(base);
+    const title = (page.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    // Structured data (JSON-LD) often lists the business and its services even on script apps.
+    const ld = [...page.html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1].trim()).filter(Boolean);
+    const body = htmlToText(page.html);
+    const readable = body.length >= 200;
+    if (!readable && !ld.length) return { ok: false, reason: 'script_rendered', url: page.url, system, title };
+    const text = [ld.length ? `STRUCTURED DATA:\n${ld.join('\n').slice(0, 6000)}` : '', readable ? body.slice(0, 9000) : ''].filter(Boolean).join('\n').slice(0, 12000);
+    return { ok: true, reason: readable ? null : 'structured_only', url: page.url, system, title, text };
+  } catch (e) {
+    return { ok: false, reason: 'error', url: null, system: null, error: String(e?.message || e).slice(0, 160) };
+  }
+}
 export function siteLinks(html) {
   const hrefs = [...String(html || '').matchAll(/href=["']([^"'#\s]+)["']/gi)].map(m => m[1]).filter(h => /^https?:\/\//i.test(h));
   const first = (re) => hrefs.find(h => re.test(h)) || null;
@@ -674,8 +702,10 @@ export function learnedSay(profile, report, source = {}) {
 }
 
 /** One call: read → understand → write. */
-export async function learnBusiness(c, tenant, { website, notes, instagram, city, maps_url, llm } = {}) {
-  const source = { website: null, notes: null, instagram: null, maps_url: null, google: null, instagram_profile: null };
+export async function learnBusiness(c, tenant, { website, notes, instagram, city, maps_url, booking_link, llm } = {}) {
+  const source = { website: null, notes: null, instagram: null, maps_url: null, google: null, instagram_profile: null, booking: null };
+  // A booking link the owner typed loads in parallel with the website; one found on the website is read after it.
+  const typedBooking = booking_link && String(booking_link).trim() ? readBookingPage(String(booking_link).trim().slice(0, 300)) : null;
   const chunks = [];
   // Every raw source, kept for re-reading and citation (source-store.js). Storing never blocks learning.
   const docs = [];
@@ -702,6 +732,17 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   if (website) {
     try { const site = await readWebsite(website); source.website = site.url; source.instagram = site.instagram; source.links = site.links || null; chunks.push(site.text); siteDocs = site.docs || []; }
     catch (e) { readError = e.message; }
+  }
+  // The booking page: the one the owner typed, else the one linked from their website.
+  const bk = typedBooking ? await typedBooking : (source.links?.booking ? await readBookingPage(source.links.booking) : null);
+  if (bk) {
+    source.booking = { url: bk.url || null, system: bk.system || null, readable: bk.ok ? (bk.reason === 'structured_only' ? 'structured' : true) : false, reason: bk.reason || null, title: bk.title || null };
+    if (bk.ok && bk.text) {
+      chunks.push(`=== ONLINE BOOKING PAGE${bk.system ? ` (${bk.system})` : ''} ===\n${bk.text}`);
+      docs.push({ kind: 'booking_page', url: bk.url, text: bk.text });
+    }
+    // Typed link: it becomes the salon's booking link even when the website had none.
+    if (typedBooking) source.links = { ...(source.links || {}), booking: bk.url || String(booking_link).trim(), booking_system: source.links?.booking_system || bk.system || null };
   }
   if (notes && String(notes).trim()) { source.notes = String(notes).slice(0, 20000); chunks.push(`=== MENU / NOTES FROM THE OWNER ===\n${source.notes}`); docs.push({ kind: 'menu_notes', text: source.notes }); }
   if (instagram) source.instagram = String(instagram).replace(/^@|https?:\/\/(www\.)?instagram\.com\//g, '').replace(/\/.*$/, '').slice(0, 40) || source.instagram;
