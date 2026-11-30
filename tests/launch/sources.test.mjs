@@ -48,6 +48,25 @@ let threw = null, res = null;
 try { res = await saveSources(broken, TENANT, docs); } catch (e) { threw = e; }
 ok(!threw && res && res.failed >= 1, 'a missing table (migration not applied yet) is counted as failed, never thrown');
 
+// ── 5b. multi-tenant: two salons, same URL, same text — each keeps its own row ──
+const SALON_A = 'aaaaaaaa-0000-4000-8000-00000000000a';
+const SALON_B = 'bbbbbbbb-0000-4000-8000-00000000000b';
+const shared = [{ kind: 'website_page', url: 'https://shared-template.example/', text: 'Same template text on two salons.' }];
+const a1 = await saveSources(c, SALON_A, shared);
+const b1 = await saveSources(c, SALON_B, shared);
+ok(a1.saved === 1 && b1.saved === 1, 'the same URL and text is saved for each salon, not skipped because another salon has it');
+const rowsA = (T.tenant_sources || []).filter(r => r.tenant_id === SALON_A);
+const rowsB = (T.tenant_sources || []).filter(r => r.tenant_id === SALON_B);
+ok(rowsA.length >= 1 && rowsB.length >= 1 && rowsA.every(r => r.tenant_id === SALON_A) && rowsB.every(r => r.tenant_id === SALON_B), 'each salon sees only its own sources');
+await saveSources(c, SALON_A, [{ kind: 'menu_notes', text: 'Salon A private menu: manicure $35' }]);
+const bAfter = (T.tenant_sources || []).filter(r => r.tenant_id === SALON_B && r.raw_text.includes('Salon A private'));
+ok(bAfter.length === 0, 'salon A’s menu never appears under salon B');
+const a2 = await saveSources(c, SALON_A, shared);
+ok(a2.skipped === 1 && a2.saved === 0, 'an unchanged source is still skipped for the same salon');
+const bMenu = await saveSources(c, SALON_B, [{ kind: 'menu_notes', text: 'Salon B menu: balayage $180' }]);
+const aMenu = (T.tenant_sources || []).find(r => r.tenant_id === SALON_A && r.kind === 'menu_notes');
+ok(bMenu.saved === 1 && aMenu && aMenu.raw_text.includes('manicure'), 'salon B writing its own menu leaves salon A’s menu untouched');
+
 // ── 6. the website reader hands back every page separately ──
 const page = (title, body) => `<html><head><title>${title}</title></head><body><h1>${title}</h1><p>${body.repeat(6)}</p></body></html>`;
 const pages = {
