@@ -99,11 +99,11 @@ export function personalize(message, first) {
   return t;
 }
 
-export async function createCampaign(c, tenant, { name, segment, days, message, createdBy = 'owner', excludeBooked = false, capDays }) {
+export async function createCampaign(c, tenant, { name, segment, days, message, createdBy = 'owner', excludeBooked = false, capDays, now }) {
   const msg = String(message || '').trim();
   if (!msg) return { ok: false, error: 'A message is required.' };
   if (msg.length > 480) return { ok: false, error: 'Keep the message under 480 characters (3 texts).' };
-  const aud = await audience(c, tenant.id, segment, { days, excludeBooked, capDays });
+  const aud = await audience(c, tenant.id, segment, { days, excludeBooked, capDays, now: now || new Date() });
   if (!aud.recipients.length) return { ok: false, error: 'Nobody in that audience can be texted right now.', capped: aud.capped };
   const seg = SEGMENTS[aud.segment];
   const ins = await c.from('lola_campaigns').insert({

@@ -348,7 +348,7 @@ export async function runFillPlans(c, { now = new Date(), budgetMs = 45000, llm 
         const stillOpen = fc.days.filter(d => it.target_days.includes(d.date) && (d.util ?? 1) < 0.9);
         if (!stillOpen.length) { it.status = 'skipped'; it.reason = 'already_full'; out.skipped++; continue; }
       }
-      const made = await createCampaign(c, tenant, { name: `30-day plan · ${it.name}`, segment: it.segment, days: it.days || undefined, message: it.message, createdBy: 'lola_plan', excludeBooked: true, capDays: 14 });
+      const made = await createCampaign(c, tenant, { name: `30-day plan · ${it.name}`, segment: it.segment, days: it.days || undefined, message: it.message, createdBy: 'lola_plan', excludeBooked: true, capDays: 14, now });
       if (!made.ok) { it.status = 'skipped'; it.reason = made.error && /Nobody/.test(made.error) ? 'no_audience' : String(made.error || 'failed').slice(0, 120); out.skipped++; continue; }
       const st = await startCampaign(c, tenant, made.campaign.id, { max: 20, deadline: Math.min(deadline, Date.now() + 10000), tz, now });
       it.status = 'sent'; it.campaign_id = made.campaign.id; it.sent_at = now.toISOString(); it.recipients = made.total;
