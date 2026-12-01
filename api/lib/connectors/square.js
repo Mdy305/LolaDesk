@@ -539,3 +539,29 @@ export async function autoMap(integration){
   return out;
 }
 export const squareCall = (integration, path, opts = {}) => sq(integration, path, opts);
+
+/**
+ * Onboarding: the salon's real menu and team, straight from Square (read-only).
+ * → { services: [{name, price, minutes}], team: [{name}] }. Prices are dollars.
+ */
+export async function readMenu(integration){
+  const services = [];
+  let cursor = null, pages = 0;
+  do{
+    const data = await sq(integration, '/v2/catalog/search-catalog-items', { method:'POST', body:{ product_types:['APPOINTMENTS_SERVICE'], limit: 100, ...(cursor ? { cursor } : {}) } });
+    for(const item of data.items || []){
+      const vars = item.item_data?.variations || [];
+      for(const v of vars){
+        const vd = v.item_variation_data || {};
+        if(vd.available_for_booking === false) continue;
+        const name = vars.length > 1 && vd.name && norm(vd.name) !== norm(item.item_data?.name) ? `${item.item_data?.name} – ${vd.name}` : (item.item_data?.name || vd.name || 'Service');
+        const cents = Number(vd.price_money?.amount);
+        services.push({ name: String(name).slice(0, 120), price: Number.isFinite(cents) && cents > 0 ? cents / 100 : null, minutes: Math.round((Number(vd.service_duration) || 3600000) / 60000) });
+      }
+    }
+    cursor = data.cursor || null;
+  }while(cursor && ++pages < 10);
+  let team = [];
+  try{ const locId = await locationId(integration); team = (await bookableStaff(integration, locId)).map(s => ({ name: String(s.name || '').slice(0, 80) })).filter(s => s.name); }catch(_){}
+  return { services: services.slice(0, 60), team: team.slice(0, 12) };
+}

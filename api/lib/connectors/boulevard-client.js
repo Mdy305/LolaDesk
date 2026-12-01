@@ -258,3 +258,23 @@ export async function createAppointment(integration, p) {
 // repository skips queueing them (logged) and the change stays LolaDesk-only.
 export async function cancelAppointment() { throw new BoulevardError('unsupported: Boulevard cancel is not wired yet', 'unsupported'); }
 export async function updateAppointment() { throw new BoulevardError('unsupported: Boulevard reschedule is not wired yet', 'unsupported'); }
+
+/**
+ * Onboarding: the salon's real menu from Boulevard (read-only). Opens a cart the
+ * way a booking does, so Boulevard's own menu decides what is bookable.
+ * → { services: [{name, category, price, minutes}], team: [] }. Prices are dollars (to confirm live).
+ */
+export async function readMenu(creds) {
+  let locationId = creds.locationId;
+  if (!locationId) { const locs = await listLocations(creds); locationId = locs[0]?.id || null; }
+  const created = await gql(creds, Q.createCart, { input: locationId ? { locationId } : {} });
+  const cart = created.createCart?.cart;
+  if (!cart?.id) throw new BoulevardError('Boulevard didn’t open a menu', 'no_cart');
+  const cats = (await gql(creds, Q.categories, { id: cart.id })).cart?.availableCategories || [];
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+  const services = cats.filter((c) => !c.disabled).flatMap((c) => (c.availableItems || [])
+    .filter((i) => i && !i.disabled && (!i.__typename || /Bookable/.test(i.__typename)))
+    .map((i) => ({ name: String(i.name || '').slice(0, 120), category: c.name ? String(c.name).slice(0, 60) : null, price: num(i.listPriceRange?.min), minutes: num(i.listDurationRange?.min) })))
+    .filter((s) => s.name);
+  return { services: services.slice(0, 60), team: [] };
+}

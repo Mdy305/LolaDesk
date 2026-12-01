@@ -25,6 +25,7 @@ import { readInstagram, igHandle } from './instagram-read.js';
 import { tolerantWrite, clockToMinutes, minutesToClock } from './setup-store.js';
 import { saveSources } from './source-store.js';
 import { parseStructured, structuredFacts } from './structured-extract.js';
+import { readConnectedMenu } from './menu-connected.js';
 
 const PAGES = ['/', '/services', '/menu', '/pricing', '/prices', '/service-menu', '/team', '/stylists', '/staff', '/about', '/faq', '/policies'];
 const DEFAULT_STAFF = 'Any available team member';
@@ -733,6 +734,7 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   const docs = [];
   let siteDocs = [];
   let structuredSite = null;
+  let connectedMenu = null;
   let readError = null;
   // Google Maps first: it can also hand us the website the owner didn't type.
   if (maps_url) {
@@ -767,6 +769,17 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
     // Typed link: it becomes the salon's booking link even when the website had none.
     if (typedBooking) source.links = { ...(source.links || {}), booking: bk.url || String(booking_link).trim(), booking_system: source.links?.booking_system || bk.system || null };
   }
+  // A live Square or Boulevard connection holds the menu clients can actually book: it comes first.
+  const live = await readConnectedMenu(tenant.id);
+  if (live?.ok && live.services?.length) {
+    source.connected_menu = { system: live.system, services: live.services.length, team: (live.team || []).length };
+    const lines = live.services.map(v => `${v.name}${v.price != null ? ` — ${v.price}` : ''}${v.minutes ? ` · ${v.minutes} min` : ''}`);
+    chunks.push(`=== CONNECTED ${live.system.toUpperCase()} MENU (what clients can book) ===\n${lines.join('\n')}`);
+    docs.push({ kind: 'booking_page', text: `${live.system} menu\n${lines.join('\n')}` });
+    connectedMenu = live;
+  } else if (live && !live.ok) {
+    source.connected_menu = { system: null, error: live.error || 'unavailable' };
+  }
   if (notes && String(notes).trim()) { source.notes = String(notes).slice(0, 20000); chunks.push(`=== MENU / NOTES FROM THE OWNER ===\n${source.notes}`); docs.push({ kind: 'menu_notes', text: source.notes }); }
   if (instagram) source.instagram = String(instagram).replace(/^@|https?:\/\/(www\.)?instagram\.com\//g, '').replace(/\/.*$/, '').slice(0, 40) || source.instagram;
   if (source.instagram_profile?.read) chunks.push(`=== INSTAGRAM @${source.instagram_profile.handle} ===\n${source.instagram_profile.followers ?? '?'} followers, ${source.instagram_profile.posts ?? '?'} posts`);
@@ -774,7 +787,7 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   const storeDocs = [...siteDocs, ...docs];
   if (source.instagram_profile?.read) storeDocs.push({ kind: 'instagram_profile', url: source.instagram ? `https://www.instagram.com/${source.instagram}` : null, text: `@${source.instagram_profile.handle} · ${source.instagram_profile.followers ?? '?'} followers · ${source.instagram_profile.posts ?? '?'} posts` });
   if (city) storeDocs.push({ kind: 'location', text: String(city).slice(0, 120) });
-  if (!chunks.length || (!source.website && !source.notes && !source.google?.ok)) {
+  if (!chunks.length || (!source.website && !source.notes && !source.google?.ok && !connectedMenu)) {
     // Keep the Maps link even when it can't be read yet — the growth plan reads it later.
     if (source.maps_url && !tenant.gmb_url) { try { await c.from('tenants').update({ gmb_url: source.maps_url }).eq('id', tenant.id); } catch (_) {} }
     const mapsMiss = source.maps_url && !source.google?.ok
@@ -786,6 +799,12 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
     return { ok: false, error: readError || mapsMiss || 'Give me your website or paste your menu.', say, saved_maps: !!source.maps_url };
   }
   // What the salon published as data (JSON-LD) goes in as facts, each with its page.
+  if (connectedMenu) {
+    const byName = new Map();
+    for (const v of [...connectedMenu.services, ...(structuredSite?.services || [])]) { const k = String(v.name).toLowerCase(); if (!byName.has(k)) byName.set(k, v); }
+    structuredSite = { services: [...byName.values()].slice(0, 30), team: [...(connectedMenu.team || []), ...(structuredSite?.team || [])].slice(0, 12), hours: structuredSite?.hours || [] };
+    source.booking = { ...(source.booking || {}), system: source.booking?.system || connectedMenu.system, connected: true };
+  }
   const facts = structuredFacts(structuredSite);
   if (facts) chunks.unshift(`=== STRUCTURED FACTS FROM THE SALON'S OWN PAGES ===\n${facts}`);
   const corpus = chunks.join('\n\n');
