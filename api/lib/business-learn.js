@@ -24,6 +24,7 @@ import { readMaps } from './google-places.js';
 import { readInstagram, igHandle } from './instagram-read.js';
 import { tolerantWrite, clockToMinutes, minutesToClock } from './setup-store.js';
 import { saveSources } from './source-store.js';
+import { parseStructured, structuredFacts } from './structured-extract.js';
 
 const PAGES = ['/', '/services', '/menu', '/pricing', '/prices', '/service-menu', '/team', '/stylists', '/staff', '/about', '/faq', '/policies'];
 const DEFAULT_STAFF = 'Any available team member';
@@ -45,7 +46,7 @@ export function htmlToText(html) {
 async function fetchText(url, ms = 7000) {
   try {
     const r = await safeFetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LolaDesk/1.0; +https://loladesk.com)' }, timeoutMs: ms, maxBytes: 3 * 1024 * 1024 });
-    if (!r.ok || !/html|text/i.test(r.headers.get('content-type') || 'text/html')) return null;
+    if (!r.ok || !/html|text|xml/i.test(r.headers.get('content-type') || 'text/html')) return null;
     const html = (await r.text()).slice(0, 400000);
     return { html, url: r.url || url };
   } catch { return null; }
@@ -63,8 +64,20 @@ export async function readWebsite(websiteUrl) {
     .filter(h => /servic|menu|pric|team|stylist|staff|artist|about|faq|polic/i.test(h))
     .map(h => { try { return new URL(h, origin); } catch { return null; } })
     .filter(u => u && u.origin === origin).map(u => u.toString());
-  const candidates = [...new Set([...linked, ...PAGES.slice(1).map(p => origin + p)])].filter(u => u !== home.url).slice(0, 8);
+  // sitemap.xml: same-site pages that look like menu, team, pricing or FAQ pages.
+  const sitemap = await fetchText(origin + '/sitemap.xml', 6000);
+  const mapped = sitemap ? [...sitemap.html.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map(m => m[1])
+    .filter(u => /servic|menu|pric|team|stylist|staff|artist|about|faq|polic|book/i.test(u))
+    .filter(u => { try { return new URL(u).origin === origin; } catch { return false; } }) : [];
+  // No single kind of page may use up the budget: at most 6 of each kind from the sitemap, so team and FAQ pages still get read.
+  const kindOf = (u) => (/team|stylist|staff|artist/i.test(u) ? 'team' : /faq|polic/i.test(u) ? 'faq' : /about/i.test(u) ? 'about' : 'menu');
+  const perKind = {};
+  const balanced = mapped.filter(u => { const k = kindOf(u); perKind[k] = (perKind[k] || 0) + 1; return perKind[k] <= 6; });
+  // Page budget: at most 16 pages per salon, the links on the home page first.
+  const candidates = [...new Set([...linked, ...balanced, ...PAGES.slice(1).map(p => origin + p)])].filter(u => u !== home.url).slice(0, 16);
   const pages = await Promise.all(candidates.map(u => fetchText(u, 6000)));
+  const structured = parseStructured(home.html, home.url);
+  const shells = [];
   const homeText = htmlToText(home.html);
   const parts = [`=== ${home.url} ===\n${homeText.slice(0, 14000)}`];
   // Each page on its own too, so every source can be stored separately (source-store.js).
@@ -74,7 +87,12 @@ export async function readWebsite(websiteUrl) {
     if (!p) continue;
     const t = htmlToText(p.html);
     const sig = t.slice(0, 400);
-    if (t.length < 200 || seen.has(sig)) continue; // skip 404 look-alikes that echo the home page
+    // Structured data on every page, even pages whose text is empty (script-drawn menus often carry JSON-LD).
+    const s = parseStructured(p.html, p.url);
+    structured.services.push(...s.services); structured.team.push(...s.team); structured.hours.push(...s.hours);
+    if (!structured.business && s.business) structured.business = s.business;
+    if (t.length < 200) { shells.push(p.url); continue; } // a near-empty page: likely a script shell
+    if (seen.has(sig)) continue; // skip 404 look-alikes that echo the home page
     seen.add(sig);
     parts.push(`=== ${p.url} ===\n${t.slice(0, 9000)}`);
     docs.push({ url: p.url, kind: 'website_page', text: t.slice(0, 9000) });
@@ -82,7 +100,11 @@ export async function readWebsite(websiteUrl) {
   const title = (home.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
   const instagram = (home.html.match(/instagram\.com\/([A-Za-z0-9_.]{2,30})/i) || [])[1] || null;
   const allHtml = [home.html, ...pages.filter(Boolean).map(p => p.html)].join(' ');
-  return { url: home.url, title, instagram, links: siteLinks(allHtml), text: parts.join('\n\n').slice(0, 42000), pages: parts.length, docs };
+  const uniq = (list, key) => { const seen = new Set(); return list.filter(x => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
+  structured.services = uniq(structured.services, x => x.name.toLowerCase()).slice(0, 30);
+  structured.team = uniq(structured.team, x => x.name.toLowerCase()).slice(0, 12);
+  structured.hours = [...new Set(structured.hours)].slice(0, 14);
+  return { url: home.url, title, instagram, links: siteLinks(allHtml), text: parts.join('\n\n').slice(0, 42000), pages: parts.length, docs, structured, shells };
 }
 
 // Where the salon books today, and its socials — read from the links on its own pages.
@@ -710,6 +732,7 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   // Every raw source, kept for re-reading and citation (source-store.js). Storing never blocks learning.
   const docs = [];
   let siteDocs = [];
+  let structuredSite = null;
   let readError = null;
   // Google Maps first: it can also hand us the website the owner didn't type.
   if (maps_url) {
@@ -730,7 +753,7 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
     }
   } else if (instagram) source.instagram_profile = await readInstagram(instagram);
   if (website) {
-    try { const site = await readWebsite(website); source.website = site.url; source.instagram = site.instagram; source.links = site.links || null; chunks.push(site.text); siteDocs = site.docs || []; }
+    try { const site = await readWebsite(website); source.website = site.url; source.instagram = site.instagram; source.links = site.links || null; chunks.push(site.text); siteDocs = site.docs || []; structuredSite = site.structured || null; source.shells = site.shells || [];  }
     catch (e) { readError = e.message; }
   }
   // The booking page: the one the owner typed, else the one linked from their website.
@@ -762,12 +785,16 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
       : 'Give me your website or paste your menu and I’ll learn it.';
     return { ok: false, error: readError || mapsMiss || 'Give me your website or paste your menu.', say, saved_maps: !!source.maps_url };
   }
+  // What the salon published as data (JSON-LD) goes in as facts, each with its page.
+  const facts = structuredFacts(structuredSite);
+  if (facts) chunks.unshift(`=== STRUCTURED FACTS FROM THE SALON'S OWN PAGES ===\n${facts}`);
   const corpus = chunks.join('\n\n');
   // Keep the raw sources before the model runs: a model timeout or a failed save can no longer lose them.
   const stored = await saveSources(c, tenant.id, storeDocs);
   let raw = await understand({ name: tenant.name, businessMode: tenant.business_mode || 'salon', corpus, llm });
   let usedBrain = !!raw;
-  if (!raw) raw = { services: heuristicServices(corpus), city: city || null };
+  // Model down: the published services win over guessing lines out of text.
+  if (!raw) raw = { services: structuredSite?.services?.length ? structuredSite.services : heuristicServices(corpus), city: city || null };
   const profile = cleanProfile(raw);
   if (!profile.city && city) profile.city = String(city).slice(0, 80);
   const report = await applyProfile(c, tenant, profile, { source });
