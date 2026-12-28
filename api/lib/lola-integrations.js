@@ -108,6 +108,16 @@ export async function SendEmail({ to, subject, html, from, textContent }) {
     }
   }
 
+  // Telnyx Email API: the same TELNYX_API_KEY as calls and texts. TELNYX_EMAIL_FROM is an address on
+  // a domain verified in the Telnyx portal (Messaging → Email → Domains), or Telnyx's shared test sender.
+  if (process.env.TELNYX_API_KEY && process.env.TELNYX_EMAIL_FROM) {
+    try {
+      return await sendViaTelnyx({ to, subject, html, textContent });
+    } catch (error) {
+      console.error('[Telnyx email] Failed:', error.message);
+    }
+  }
+
   // Last resort: Log to database for manual sending
   console.warn('[Email] No email provider configured. Email queued for manual sending.');
   return {
@@ -116,6 +126,35 @@ export async function SendEmail({ to, subject, html, from, textContent }) {
     queued: true,
     message: 'Email will be sent manually'
   };
+}
+
+/**
+ * Telnyx Email API implementation (POST /v2/email_messages → 202 { data: { id, status: 'queued' } })
+ */
+async function sendViaTelnyx({ to, subject, html, textContent }) {
+  const body = {
+    from: process.env.TELNYX_EMAIL_FROM,
+    to: [to],
+    subject: String(subject || '').slice(0, 200),
+    text_body: textContent || String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  };
+  if (html) body.html_body = html;
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 8000);
+  try {
+    const response = await fetch('https://api.telnyx.com/v2/email_messages', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${process.env.TELNYX_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ac.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const why = data?.errors?.[0]?.detail || data?.errors?.[0]?.title || `HTTP ${response.status}`;
+      throw new Error(why);
+    }
+    return { success: true, provider: 'telnyx', id: data?.data?.id || null };
+  } finally { clearTimeout(t); }
 }
 
 /**
