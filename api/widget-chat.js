@@ -96,6 +96,7 @@ function fallbackAnswer(tenant, text){
 }
 
 import { isHotLead, escalateLead, attachLeadPhone, PHONE_IN_TEXT } from './lib/lead-relay.js';
+import { forwardToOwner } from './lib/owner-forward.js';
 export default async function handler(req, res){
   res.setHeader('Access-Control-Allow-Origin', '*'); // embedded on tenant sites
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -203,6 +204,8 @@ export default async function handler(req, res){
       if(alert && alert.texted && (said || profile?.phone)) reply = String(reply).trim() + ' I\u2019ve let the owner know; they\u2019ll text you personally.';
       else if(alert && alert.relayId && !(said || profile?.phone)) reply = String(reply).trim() + ' What\u2019s the best number for the owner to text you?';
     }
+    // The owner sees every website chat message, hot or not.
+    await forwardToOwner(tenant, { channel:'web', who: profile?.name || '', phone: said || profile?.phone || '', text: message, reply });
   }catch{}
 
   try{

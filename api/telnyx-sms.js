@@ -9,6 +9,7 @@ import { resolveInboundTenant } from './lib/tenant-resolver.js';
 import { sendSMS } from './lib/sms.js';
 import { db } from './lib/db.js';
 import { isHotLead, escalateLead, relayOwnerReply } from './lib/lead-relay.js';
+import { forwardToOwner } from './lib/owner-forward.js';
 export { sendSMS };
 import { answerOwner } from './lib/owner-brain.js';
 import { handleConfirmReply } from './lib/appointment-confirm.js';
@@ -330,11 +331,17 @@ async function handleText(raw,res,noteEvent,signed=false){
   }
 
   // Something a person should close: text the owner, and tell the client they will.
+  let ownerTexted = false;
   if(isHotLead(text)){
     try{
       const alert = await escalateLead(db(), row, { channel, phone: fromN, name: client?.name || '', text, conversationId: conv?.id || null });
-      if(alert && alert.texted) reply = String(reply).trim() + ' I\u2019ve also let the owner know, so they can text you personally.';
+      if(alert && alert.texted){ ownerTexted = true; reply = String(reply).trim() + ' I\u2019ve also let the owner know, so they can text you personally.'; }
     }catch{}
+  }
+  // The owner sees every client text (the hot-lead alert above already covers its own).
+  const fromOwner = !!row.operator_phone && e164(fromN) === e164(row.operator_phone);
+  if(!ownerTexted && !fromOwner){
+    try{ await forwardToOwner(row, { channel, who: client?.name || '', phone: fromN, text, reply }); }catch{}
   }
   try{
     const sent = await sendSMS({from:toN,to:fromN,text:reply,tenantId:row.id,type});
