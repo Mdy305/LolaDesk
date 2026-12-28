@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>Is Lola working? — LolaDesk</title><link rel="stylesheet" href="app.css"/>
+<style>
+.wrap{max-width:560px;margin:0 auto;padding:8px 0 40px}
+h1{margin:0 0 6px;font-size:30px;letter-spacing:-.03em}
+.sub{margin:0 0 26px;color:var(--text2);font-size:14px}
+.l{display:flex;gap:16px;align-items:flex-start;border:.5px solid var(--border);background:var(--surface);border-radius:20px;padding:20px;margin-bottom:12px}
+.d{width:14px;height:14px;border-radius:50%;margin-top:5px;flex:none;background:#8e8e93}
+.d.green{background:#34c759}.d.amber{background:#ffb454}.d.red{background:#ff6b61}
+.l h2{margin:0 0 4px;font-size:17px;letter-spacing:-.01em}
+.l p{margin:0;color:var(--text2);font-size:14px;line-height:1.45}
+.l .fix{display:inline-block;margin-top:10px;font-size:13px;font-weight:650}
+.stamp{margin-top:18px;color:var(--text3);font-size:12px}
+</style></head>
+<body><div class="app"><main class="main"><div class="wrap">
+<h1 id="h">Is Lola working?</h1><p class="sub">Three questions. Green means yes.</p>
+<div id="list"><p class="sub">Checking…</p></div><div class="stamp" id="stamp"></div>
+</div></main></div>
+<script src="auth-guard.js"></script>
+<script src="sidebar.js"></script>
+<script>
+const token = localStorage.getItem('loladesk_token') || '';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const TITLES = { answering: 'Answering', seeing: 'Seeing', telling: 'Telling you' };
+const SUBS = { answering: 'Calls, texts and chat', seeing: 'Your real calendar', telling: 'Every client, to you' };
+async function load() {
+  try {
+    const r = await fetch('/api/three-lights', { headers: { Authorization: 'Bearer ' + token } });
+    const d = await r.json();
+    if (!d.lights) throw new Error(d.error || 'unavailable');
+    document.getElementById('h').textContent = d.overall === 'green' ? 'Lola is working.' : 'Lola needs one thing.';
+    document.getElementById('list').innerHTML = Object.entries(d.lights).map(([k, v]) =>
+      `<div class="l"><span class="d ${esc(v.state)}"></span><div><h2>${TITLES[k]} <span style="font-weight:400;color:var(--text3);font-size:13px">· ${SUBS[k]}</span></h2><p>${esc(v.line)}</p>${v.fix ? `<span class="fix">${esc(v.fix)} →</span>` : ''}</div></div>`).join('');
+    document.getElementById('stamp').textContent = 'Checked ' + new Date(d.checked_at).toLocaleTimeString();
+  } catch (e) { document.getElementById('list').innerHTML = '<p class="sub">Couldn’t check just now. Refresh in a moment.</p>'; }
+}
+load(); setInterval(load, 60000);
+</script></body></html>
