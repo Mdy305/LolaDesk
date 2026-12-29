@@ -165,6 +165,14 @@
     {
       "path": "/api/cron/lola-heal",
       "schedule": "13,43 * * * *"
+    },
+    {
+      "path": "/api/cron/gap-fill",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/weekly-proof",
+      "schedule": "7 * * * *"
     }
   ]
 }

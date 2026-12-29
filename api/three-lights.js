@@ -40,7 +40,10 @@ export default async function handler(req, res) {
   try {
     const { data } = await c.from('integrations').select('*').eq('tenant_id', tenant.id).eq('status', 'connected');
     const sys = (data || []).filter((i) => i.provider !== 'whatsapp');
-    if (!sys.length) seeing = light('amber', 'No booking system is connected. Lola uses LolaDesk’s own calendar.', 'Connect your booking system');
+    let mailSeen = 0;
+    if (!sys.length) { try { const r = await c.from('usage_events').select('id', { count: 'exact', head: true }).eq('tenant_id', tenant.id).eq('kind', 'email_sync_applied').gte('created_at', new Date(now - 14 * 864e5).toISOString()); mailSeen = r.count || 0; } catch { /* none */ } }
+    if (!sys.length && mailSeen) seeing = light('green', 'Lola is reading your booking emails, so she knows what’s booked. She can’t change those bookings.');
+    else if (!sys.length) seeing = light('amber', 'No booking system is connected. Lola uses LolaDesk’s own calendar.', 'Connect your booking system');
     else {
       const proofs = await Promise.all(sys.map((i) => proveConnection(i)));
       const blind = proofs.filter((p) => p.state !== 'seeing');

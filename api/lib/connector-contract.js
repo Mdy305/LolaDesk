@@ -20,6 +20,7 @@ export const DECLARED = {
   booksy:           { see: true,  change: false, verified: false },
   cal_platform:     { see: true,  change: false, verified: false },
   google_calendar:  { see: true,  change: false, verified: false },
+  email_sync:       { see: true,  change: false, verified: true,  note: 'Reads the platform booking emails sent to Lola.' },
   ical:             { see: true,  change: false, verified: true,  note: 'Read-only calendar feed.' },
 };
 

@@ -13,6 +13,7 @@ import { forwardToOwner } from './lib/owner-forward.js';
 export { sendSMS };
 import { answerOwner } from './lib/owner-brain.js';
 import { handleConfirmReply } from './lib/appointment-confirm.js';
+import { handleGapFillReply } from './lib/auto-gap-fill.js';
 import { handleCareText } from './lib/customer-care.js';
 import { answerClient } from './lib/client-brain.js';
 import { salonTz } from './lib/salon-time.js';
@@ -218,6 +219,17 @@ async function handleText(raw,res,noteEvent,signed=false){
     return res.status(200).json({ok:true,handled:'help'});
   }
   try{ if(await isOptedOut(row.id,fromN)) return res.status(200).json({ok:true,handled:'opted_out'}); }catch{}
+
+  // A client answering YES to a cancelled-slot offer: book it (first yes wins) and answer.
+  try{
+    const tzg = await salonTz(row.id).catch(()=> 'America/New_York');
+    const gf = await handleGapFillReply(db(), row, fromN, text, { tz: tzg, upsertClient });
+    if(gf){
+      try{ await sendSMS({ from: toN, to: fromN, text: gf.reply, tenantId: row.id, type }); }catch{}
+      try{ await logUsage(row.id,'gap_fill_reply',1,{ booked: !!gf.booking_id }); }catch{}
+      return res.status(200).json({ ok:true, handled:'gap_fill', booking_id: gf.booking_id || null });
+    }
+  }catch{}
 
   // A client answering "YES" to Lola's confirmation request: mark it confirmed, thank them.
   try{
