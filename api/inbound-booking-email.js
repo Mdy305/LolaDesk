@@ -35,6 +35,12 @@ export default async function handler(req, res) {
     const { upsertClient } = await import('./lib/db.js');
 
     const mail = normalizeInbound(evt?.data?.payload || {});
+    // support@ — a person emailing LolaDesk itself becomes a ticket Lola triages (support-autopilot).
+    if (mail.to.some((a) => /^support@/i.test(String(a).trim().replace(/^.*</, '').replace(/>$/, '')))) {
+      const { fileSupportEmail } = await import('./lib/support-email.js');
+      const r = await fileSupportEmail(c, mail);
+      return res.status(200).json({ ok: true, support: r.outcome });
+    }
     const target = mail.to.map((a) => parseRecipient(a)).find(Boolean);
     if (!target) { await note(c, null, 'inbound_booking_email', { outcome: 'ignored', reason: 'no_lola_address', keys: mail.keys }); return res.status(200).json({ ok: true, ignored: 'no_lola_address' }); }
 
