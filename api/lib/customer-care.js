@@ -43,6 +43,13 @@ export const PRODUCT_FACTS = `ABOUT LOLADESK
 - Texting rules: US carriers only deliver business texts after the salon's number is registered for 10DLC. Clients must agree to get texts; every client can reply STOP to opt out and HELP for help.
 - Calls Lola answers may be recorded; she tells callers at the start of the call. She is an AI and says so when asked.
 - Common fixes: Lola not answering or texting → in the app say "Lola, run a check" — she tests herself and says what to fix. Texts not arriving → usually 10DLC registration is still pending. Number not ringing → run a check; she re-wires it.
+- Where client messages go: every text, call and website chat from a client is forwarded to the owner's cell (set during setup, changeable in Settings). If nothing arrives, the owner's cell number is usually missing or texting is still being registered.
+- Three lights: the status page shows Answering (Lola picks up calls, texts and chat), Seeing (Lola can see the salon's bookings) and Telling you (the owner hears about every client). Amber or red tells the owner what to fix.
+- Booking systems: LolaDesk has its own calendar and can connect to Square, Boulevard, Vagaro, Mindbody, Fresha, Booksy, Google Calendar and calendar feeds. How much Lola can do depends on the connection: a full connection lets her book, move and cancel; a read-only connection (calendar feed, or forwarding the booking platform's confirmation emails to Lola's private address) lets her see what is booked so she never double-books, but she cannot change those bookings. Say this plainly; never promise changes on a system Lola can only read.
+- Cancelled spots: when a client cancels, Lola can text people who asked to be told when a spot opens (waitlist) and book the first yes. This needs texting to be approved first.
+- Weekly proof: each Monday morning the owner gets one text with what Lola actually booked that week. Only bookings Lola made count, not ones the owner typed in or that synced from another system.
+- Google Business Profile: during setup the owner can connect Google so Lola reads reviews, hours and services. It is optional.
+- Texting approval takes days to weeks after registration. Until then Lola still answers calls and website chat; texts start once the carriers approve.
 - Legal: Terms, Privacy, SMS Terms, DPA and the AI & recording notice are at loladesk.com/legal. Data requests and legal questions: legal@loladesk.com. Support: ${SUPPORT_EMAIL}.`;
 
 export function careInstructions() {
