@@ -173,6 +173,10 @@
     {
       "path": "/api/cron/weekly-proof",
       "schedule": "7 * * * *"
+    },
+    {
+      "path": "/api/cron/support-autopilot",
+      "schedule": "*/30 * * * *"
     }
   ]
 }
