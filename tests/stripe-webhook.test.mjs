@@ -45,7 +45,7 @@ const { default: handler } = await import('../api/stripe-webhook.js');
 
 // ── helpers ─────────────────────────────────────────────────────────
 function sign(body){
-  const t = '1700000000';
+  const t = String(Math.floor(Date.now() / 1000));
   const v1 = createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET).update(`${t}.${body}`).digest('hex');
   return `t=${t},v1=${v1}`;
 }

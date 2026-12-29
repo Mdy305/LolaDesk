@@ -24,6 +24,7 @@
  * STRIPE_WEBHOOK_SECRET and the second in STRIPE_CONNECT_WEBHOOK_SECRET.
  */
 import { db } from './lib/db.js';
+import Stripe from 'stripe';
 import { stripe as stripeClient, stripeApi, stripeRefund, deactivatePaymentLink } from './lib/stripe.js';
 import { planFromPrice, normalizePlan } from './lib/plans.js';
 import { studioDepositPaid } from './lib/studio-server.js';
@@ -45,7 +46,9 @@ async function readRawBody(req) {
 function verifyEvent(raw, sig) {
   const secrets = [process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET].filter(Boolean);
   if (!secrets.length || !sig) return null;
-  let s; try { s = stripeClient(); } catch { return null; }
+  // Checking a signature needs only the webhook secret, never the API key; a missing key must not
+  // turn into rejected (and endlessly retried) genuine events.
+  let s; try { s = stripeClient(); } catch { s = new Stripe('sk_signature_check_only'); }
   for (const secret of secrets) {
     try { return s.webhooks.constructEvent(raw, sig, secret); } catch (_) { /* try the next secret */ }
   }

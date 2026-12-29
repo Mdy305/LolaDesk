@@ -237,7 +237,7 @@ test('series bookings (sendConfirmation:false) never request a deposit — one c
 // ── the Stripe webhook flip ────────────────────────────────────────
 function webhookReq(payload){
   const body = JSON.stringify(payload);
-  const t = '1700000000';
+  const t = String(Math.floor(Date.now() / 1000));
   const v1 = createHmac('sha256', 'whsec_test').update(`${t}.${body}`).digest('hex');
   let sent = false;
   return {

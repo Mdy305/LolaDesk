@@ -240,6 +240,9 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       <div class="owned-divider"><span>or</span></div>
       <button class="btn-g" id="ownedToggle" onclick="loadOwned()" style="width:100%">Use a ready LolaDesk number — free</button>
       <div class="num-grid" id="ownedGrid" style="display:none"></div>
+      <div class="field" id="ownerCellBox" style="margin-top:18px"><label>Your cell — where Lola sends every client message</label>
+        <input class="input" id="ownerCell" type="tel" inputmode="tel" autocomplete="tel" placeholder="(305) 555-0123"/>
+        <small class="hint" style="display:block;font-size:12px;color:var(--muted);margin-top:6px">Required. Every text, call and chat from a client reaches you here.</small></div>
       <div class="actions">
         <button class="btn-p" onclick="provisionNum()" id="provisionBtn">Give Lola her number</button>
         <button class="btn-g" id="autoContinue" style="display:none" onclick="autoContinue()">She's live — continue</button>
@@ -425,7 +428,18 @@ function renderAutoState(){
   document.getElementById('provisionBtn').style.display='none';
   document.getElementById('autoContinue').style.display='block';
 }
-function autoContinue(){
+async function saveOwnerCell(){
+  const err=document.getElementById('err3'); const el=document.getElementById('ownerCell');
+  const digits=String((el&&el.value)||'').replace(/\D/g,'');
+  if(digits.length<10||digits.length>15){ if(err) err.textContent='Add your cell number so Lola can send you every client message.'; if(el) el.focus(); return false; }
+  try{
+    const r=await fetchJson('/api/operator-setup',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.token},body:JSON.stringify({operator_phone:(digits.length===10?'+1':'+')+digits})},15000);
+    if(!r.ok){ if(err) err.textContent=(r.b&&r.b.error)||'Couldn\u2019t save your number. Try again.'; return false; }
+  }catch(e){ if(err) err.textContent='Couldn\u2019t save your number. Try again.'; return false; }
+  if(err) err.textContent=''; return true;
+}
+async function autoContinue(){
+  if(!(await saveOwnerCell())) return;
   document.getElementById('doneNum').textContent=fmtPhone(S.autoAssigned);
   document.getElementById('doneCopy').textContent='Call '+fmtPhone(S.autoAssigned)+' right now. Lola will answer, know '+S.salonName+', and can book appointments.';
   renderEmbed();
@@ -604,6 +618,7 @@ function selOwned(num,el){S.useExisting=true;S.selectedNumber=num;document.query
 async function provisionNum(){
   const err=document.getElementById('err3');
   err.textContent='';
+  if(!(await saveOwnerCell())) return;
   go(4);setOrb('thinking');startMeter();
   await runActivation();
 }

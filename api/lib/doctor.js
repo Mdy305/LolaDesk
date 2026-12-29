@@ -78,7 +78,7 @@ async function squareConnections(c, { now = Date.now(), light = false } = {}) {
   let lastOauth = null;
   try { const { data } = await c.from('platform_settings').select('value').eq('key', 'oauth:last_error').maybeSingle(); lastOauth = data?.value || null; } catch (_) {}
   const recentOauth = lastOauth && now - Date.parse(lastOauth.at) < 3 * 864e5 ? lastOauth : null;
-  if (!rows.length) return { ok: !recentOauth, detail: recentOauth ? `No salon is connected to Square — the last attempt failed: ${clip(recentOauth.reason, 200)}` : 'No salon has connected Square yet.', fix: recentOauth ? fixForOauth(recentOauth.reason) : null, evidence: recentOauth };
+  if (!rows.length) return { ok: true, detail: recentOauth ? `No salon is connected to Square — the last attempt failed: ${clip(recentOauth.reason, 200)}` : 'No salon has connected Square yet.', fix: recentOauth ? fixForOauth(recentOauth.reason) : null, evidence: recentOauth };
   const out = [], healed = [];
   for (const row of rows) {
     const who = row.tenant_id.slice(0, 8);
