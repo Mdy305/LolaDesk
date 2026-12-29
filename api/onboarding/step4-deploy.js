@@ -45,23 +45,24 @@ export default async function handler(req, res){
       }
     }
 
-    // ── The readiness gate ──
+    // ── The readiness gate ── only what Lola truly cannot work without.
+    // A booking link is NOT required (without a platform Lola books on LolaDesk's own calendar),
+    // and the voice key is checked by the health screen, not here.
     const missing = [];
     if(!tenant.name) missing.push('business name');
     if(!tenant.website_url && !tenant.knowledge) missing.push('business knowledge');
-    if(!tenant.booking_url) missing.push('booking connection');
     if(!tenant.phone_number) missing.push('phone number (auto-provisioning failed — tap again)');
     if(!process.env.TELNYX_API_KEY) missing.push('Telnyx server configuration');
-    if(!process.env.ELEVENLABS_API_KEY || !process.env.ELEVENLABS_VOICE_ID) missing.push('ElevenLabs voice configuration');
 
     if(missing.length){
-      await client.from('tenant_onboarding').update({
+      await client.from('tenant_onboarding').upsert({
+        tenant_id: tenant.id,
         status: 'blocked',
         stage: 'activation',
-        progress: Math.max(20, 100 - missing.length * 14),
+        progress: Math.max(20, 100 - missing.length * 20),
         last_error: `Go-live blocked: ${missing.join(', ')}`,
         updated_at: new Date().toISOString()
-      }).eq('tenant_id', tenant.id);
+      }, { onConflict: 'tenant_id' });
 
       const j = await journey(client, tenant);
       return res.status(409).json({
@@ -74,18 +75,16 @@ export default async function handler(req, res){
       });
     }
 
+    // `tenants` has no status / onboarded_at columns: "live" is recorded on tenant_onboarding.
     const now = new Date().toISOString();
-    const tenantResult = await client.from('tenants').update({
-      status: 'live',
-      onboarded_at: tenant.onboarded_at || now
-    }).eq('id', tenant.id).select().single();
-    if(tenantResult.error) throw tenantResult.error;
-
-    await client.from('tenant_onboarding').update({
+    const done = await client.from('tenant_onboarding').upsert({
+      tenant_id: tenant.id,
       stage: 'complete', status: 'complete', progress: 100,
-      provisioning: { phone_number: tenant.phone_number, voice: 'verified', booking: 'verified' },
+      provisioning: { phone_number: tenant.phone_number, voice: 'verified', booking: tenant.booking_url ? 'verified' : 'lola_calendar' },
       last_error: null, completed_at: now, updated_at: now
-    }).eq('tenant_id', tenant.id);
+    }, { onConflict: 'tenant_id' });
+    if(done.error) throw done.error;
+    const tenantResult = { data: tenant };
 
     const j = await journey(client, tenantResult.data);
     return res.status(200).json({

@@ -1,89 +1,33 @@
 // POST /api/onboarding/step2b-gmb-ingest
-// Reads the tenant's gmb_connections row for OAuth token, fetches Google
-// Business Profile info + reviews + Q&A, uses Kimi to extract sentiment
-// intelligence, and writes to gmb_reviews + marketing_intelligence +
-// tenants.business_profile.
-//
-// This is where "Lola knows what clients love" becomes real.
+// Reads the owner's Google Business Profile with the Google sign-in they connected: location facts,
+// up to 200 reviews, and what clients say. Fills the salon's empty basics, stores the raw text in
+// tenant_sources, the reviews in gmb_reviews, and the "what clients love" read in marketing_intelligence
+// — the table Lola reads on every call (lib/tenant-variables.js). Runs to the end inside the request,
+// so nothing is lost when the function stops, and answers in plain words.
 import { cors } from '../lib/cors.js';
 import { bearer, getUserFromToken } from '../lib/auth.js';
 import { resolveTenantForUser } from '../lib/tenant-access.js';
 import { db } from '../lib/db.js';
 import { chatJson } from '../lib/telnyx-inference.js';
+import { gbpConnection, readProfile, hoursText, gbpReason } from '../lib/gbp.js';
+import { saveSources } from '../lib/source-store.js';
+import { forgetTenant } from '../lib/owner-awareness.js';
 
-const GBP = 'https://mybusiness.googleapis.com/v4';
-const ACC = 'https://mybusinessaccountmanagement.googleapis.com/v1';
-
-async function gcall(url, token) {
-  const r = await fetch(url, {
-    headers: { 'Authorization': 'Bearer ' + token }
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`GBP ${r.status}: ${j?.error?.message || r.statusText}`);
-  return j;
+async function analyze(reviews, name) {
+  const withText = reviews.filter((r) => r.comment && r.comment.trim());
+  if (!withText.length) return null;
+  const sample = withText.slice(0, 100).map((r) => `[${r.rating || '?'}★] ${r.comment.slice(0, 500)}`).join('\n---\n').slice(0, 30000);
+  try {
+    return await chatJson({
+      system: 'You analyze Google reviews for a salon and return marketing intelligence. Return ONLY valid JSON, no prose, no fences.',
+      user: `Analyze these ${withText.length} Google reviews for ${name}.
+Return: {"top_strengths":[{"theme":"","mention_count":0,"sample_quote":""}],"top_concerns":[{"theme":"","mention_count":0,"sample_quote":""}],"hero_services":[{"name":"","mention_count":0}],"hero_staff":[{"name":"","mention_count":0}],"common_questions":[""],"sentiment_summary":"one sentence"}\n\nREVIEWS:\n${sample}`,
+      max_tokens: 1800, temperature: 0.2,
+    });
+  } catch { return null; }
 }
 
-async function refreshTokenIfNeeded(c, conn) {
-  if (!conn.expires_at) return conn.access_token;
-  const expiresMs = new Date(conn.expires_at).getTime();
-  if (expiresMs > Date.now() + 60000) return conn.access_token;
-  // Refresh
-  if (!conn.refresh_token) throw new Error('token_expired_no_refresh');
-  const r = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: process.env.GOOGLE_OAUTH_CLIENT_ID,
-      client_secret: process.env.GOOGLE_OAUTH_CLIENT_SECRET,
-      refresh_token: conn.refresh_token,
-      grant_type: 'refresh_token'
-    })
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(`refresh failed: ${j?.error_description || r.statusText}`);
-  const newExp = new Date(Date.now() + (Number(j.expires_in) || 3600) * 1000).toISOString();
-  await c.from('gmb_connections').update({
-    access_token: j.access_token,
-    expires_at: newExp
-  }).eq('id', conn.id);
-  return j.access_token;
-}
-
-async function analyzeReviews({ reviews, tenantName }) {
-  if (!reviews.length) return null;
-  const sample = reviews.slice(0, 100).map(r =>
-    `[${r.starRating || r.rating || '?'}★] ${(r.comment || '').slice(0, 500)}`
-  ).join('\n---\n');
-
-  const system = `You analyze Google reviews for a salon and return marketing intelligence.
-Return ONLY valid JSON, no prose, no fences.`;
-
-  const user = `Analyze these ${reviews.length} Google reviews for ${tenantName}.
-Return:
-{
-  "top_strengths": [
-    {"theme": "...", "mention_count": 0, "sample_quote": "..."}
-  ],
-  "top_concerns": [
-    {"theme": "...", "mention_count": 0, "sample_quote": "..."}
-  ],
-  "hero_services": [
-    {"name": "...", "mention_count": 0}
-  ],
-  "hero_staff": [
-    {"name": "...", "mention_count": 0}
-  ],
-  "common_questions": ["..."],
-  "brand_voice_from_replies": null,
-  "sentiment_summary": "one sentence overall read",
-  "avg_rating": 0
-}
-
-REVIEWS:
-${sample.slice(0, 30000)}`;
-
-  return chatJson({ system, user, max_tokens: 2000, temperature: 0.2 });
-}
+const addr = (a) => [ ...(a?.addressLines || []), a?.locality, a?.administrativeArea ].filter(Boolean).join(', ');
 
 export default async function handler(req, res) {
   if (cors(req, res)) return;
@@ -93,122 +37,80 @@ export default async function handler(req, res) {
     if (!user) return res.status(401).json({ ok: false, error: 'not_authenticated' });
     const tenant = await resolveTenantForUser(user);
     if (!tenant?.id) return res.status(404).json({ ok: false, error: 'no_tenant' });
-
     const c = db();
+    if (!c) return res.status(503).json({ ok: false, error: 'database_not_configured' });
 
-    const { data: conn } = await c.from('gmb_connections')
-      .select('*')
-      .eq('tenant_id', tenant.id)
-      .maybeSingle();
+    const conn = await gbpConnection(tenant.id);
+    if (!conn.ok) return res.status(conn.error === 'google_not_connected' ? 400 : 200).json({ ok: false, error: conn.error, say: conn.say });
 
-    if (!conn?.access_token) {
-      return res.status(400).json({
-        ok: false,
-        error: 'gmb_not_connected',
-        hint: 'Connect Google Business Profile via /api/oauth/google/start first.'
+    let prof;
+    try { prof = await readProfile(conn); }
+    catch (e) { const r = gbpReason(e); return res.status(200).json({ ok: false, error: r.code, say: r.say }); }
+    const loc = prof.location || {};
+    const filled = [];
+
+    // 1. Fill only what's empty — never overwrite what the owner set.
+    const { data: t } = await c.from('tenants').select('hours,location,website_url,gmb_url').eq('id', tenant.id).maybeSingle();
+    const patch = {};
+    const h = hoursText(loc.regularHours);
+    if (h && !(t?.hours || '').trim()) { patch.hours = h; filled.push('hours'); }
+    const a = addr(loc.storefrontAddress);
+    if (a && !(t?.location || '').trim()) { patch.location = a; filled.push('address'); }
+    if (loc.websiteUri && !(t?.website_url || '').trim()) { patch.website_url = loc.websiteUri; filled.push('website'); }
+    if (loc.metadata?.mapsUri && !(t?.gmb_url || '').trim()) { patch.gmb_url = loc.metadata.mapsUri; filled.push('Google listing'); }
+    if (Object.keys(patch).length) await c.from('tenants').update(patch).eq('id', tenant.id);
+
+    // 2. Raw text, kept for Lola and the marketer to re-read and cite.
+    const profileText = [
+      `GOOGLE BUSINESS PROFILE: ${loc.title || tenant.name}`,
+      a && `Address: ${a}`,
+      loc.phoneNumbers?.primaryPhone && `Phone: ${loc.phoneNumbers.primaryPhone}`,
+      loc.websiteUri && `Website: ${loc.websiteUri}`,
+      loc.categories?.primaryCategory?.displayName && `Category: ${loc.categories.primaryCategory.displayName}`,
+      (loc.categories?.additionalCategories || []).length && `Also: ${loc.categories.additionalCategories.map((x) => x.displayName).join(', ')}`,
+      h && `Hours: ${h}`,
+      loc.profile?.description && `About: ${loc.profile.description}`,
+    ].filter(Boolean).join('\n');
+    const reviewText = prof.reviews.filter((r) => r.comment).map((r) => `[${r.rating || '?'}★] ${r.author}${r.created ? ' · ' + r.created.slice(0, 10) : ''}: ${r.comment}`).join('\n\n');
+    await saveSources(c, tenant.id, [
+      { kind: 'google_profile', url: loc.metadata?.mapsUri || null, text: profileText },
+      reviewText ? { kind: 'google_review', url: loc.metadata?.mapsUri || null, text: reviewText } : null,
+    ].filter(Boolean));
+
+    // 3. Every review, by Google's own id.
+    let stored = 0;
+    for (const r of prof.reviews) {
+      if (!r.id) continue;
+      const { error } = await c.from('gmb_reviews').upsert({
+        tenant_id: tenant.id, review_id: r.id, reviewer_name: r.author, star_rating: r.rating, comment: r.comment || null,
+        create_time: r.created, update_time: r.updated, reply_text: r.reply, reply_time: r.replied,
+      }, { onConflict: 'review_id' });
+      if (!error) stored++;
+    }
+
+    // 4. What clients love → the row Lola reads on every call.
+    const intel = await analyze(prof.reviews, tenant.name || 'the salon');
+    const rated = prof.reviews.filter((r) => r.rating);
+    const avg = rated.length ? Math.round((rated.reduce((s, r) => s + r.rating, 0) / rated.length) * 10) / 10 : null;
+    if (intel) {
+      await c.from('marketing_intelligence').delete().eq('tenant_id', tenant.id).eq('kind', 'gmb_review_analysis');
+      const loves = (intel.top_strengths || []).slice(0, 4).map((x) => x.theme).filter(Boolean).join('; ');
+      await c.from('marketing_intelligence').insert({
+        tenant_id: tenant.id, kind: 'gmb_review_analysis', source_url: loc.metadata?.mapsUri || null,
+        title: 'What clients say on Google',
+        summary: [intel.sentiment_summary, loves && `Clients love: ${loves}.`, avg && `${avg}★ over ${rated.length} reviews.`].filter(Boolean).join(' ').slice(0, 900),
+        data: { ...intel, avg_rating: avg, review_count: prof.reviews.length, read_at: new Date().toISOString() },
       });
+      filled.push('what clients love');
     }
+    forgetTenant(tenant.id);   // Lola uses it on her very next word
 
-    // Fast ack — do the work async.
-    res.json({ ok: true, queued: true });
-
-    try {
-      const token = await refreshTokenIfNeeded(c, conn);
-      const accountName = conn.account_name; // e.g. accounts/1234567890
-      const locationName = conn.location_name; // e.g. accounts/xxx/locations/yyy
-      if (!accountName || !locationName) throw new Error('missing_gbp_location');
-
-      // 1. Fetch location info.
-      const loc = await gcall(
-        `https://mybusinessbusinessinformation.googleapis.com/v1/${locationName}?readMask=title,storefrontAddress,categories,regularHours,phoneNumbers,websiteUri`,
-        token
-      );
-
-      // 2. Fetch reviews (paged, up to 200).
-      let reviews = [];
-      let pageToken = null;
-      for (let i = 0; i < 5 && reviews.length < 200; i++) {
-        const url = `${GBP}/${locationName}/reviews?pageSize=50${pageToken ? '&pageToken=' + pageToken : ''}`;
-        const page = await gcall(url, token);
-        if (Array.isArray(page.reviews)) reviews = reviews.concat(page.reviews);
-        pageToken = page.nextPageToken;
-        if (!pageToken) break;
-      }
-
-      // 3. Fetch Q&A.
-      let questions = [];
-      try {
-        const qa = await gcall(`${GBP}/${locationName}/questions?pageSize=25`, token);
-        questions = qa.questions || [];
-      } catch {}
-
-      // 4. Save raw reviews.
-      for (const r of reviews) {
-        await c.from('gmb_reviews').upsert({
-          tenant_id: tenant.id,
-          gmb_review_id: r.reviewId || r.name,
-          reviewer_name: r.reviewer?.displayName || null,
-          rating: r.starRating || null,
-          comment: r.comment || null,
-          reply: r.reviewReply?.comment || null,
-          create_time: r.createTime || null,
-          update_time: r.updateTime || null
-        }, { onConflict: 'gmb_review_id' }).catch(() => {});
-      }
-
-      // 5. Analyze via Kimi.
-      const intel = await analyzeReviews({ reviews, tenantName: tenant.name });
-
-      // 6. Save analysis to marketing_intelligence.
-      if (intel) {
-        await c.from('marketing_intelligence').insert({
-          tenant_id: tenant.id,
-          source: 'gmb_review_analysis',
-          insights: intel,
-          created_at: new Date().toISOString()
-        }).catch(() => {});
-
-        // 7. Merge hero_services/staff + strengths into business_profile.
-        const { data: t } = await c.from('tenants').select('business_profile').eq('id', tenant.id).maybeSingle();
-        const bp = t?.business_profile || {};
-        await c.from('tenants').update({
-          business_profile: {
-            ...bp,
-            gmb_avg_rating: intel.avg_rating || null,
-            gmb_review_count: reviews.length,
-            hero_services: intel.hero_services || [],
-            hero_staff: intel.hero_staff || [],
-            top_strengths: intel.top_strengths || [],
-            top_concerns: intel.top_concerns || [],
-            gmb_ingested_at: new Date().toISOString(),
-            gbp_location: {
-              title: loc.title,
-              address: loc.storefrontAddress,
-              phone: loc.phoneNumbers?.primaryPhone,
-              website: loc.websiteUri,
-              categories: loc.categories
-            }
-          }
-        }).eq('id', tenant.id);
-      }
-
-      // 8. Seed common questions from Q&A into knowledge_base.
-      for (const q of questions.slice(0, 15)) {
-        const qText = q.text?.slice(0, 300);
-        const aText = q.topAnswers?.[0]?.text?.slice(0, 800);
-        if (!qText) continue;
-        await c.from('knowledge_base').insert({
-          tenant_id: tenant.id,
-          source: 'gmb_qa',
-          key: qText,
-          value: aText || '',
-          metadata: { question_id: q.name }
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.error('gmb ingest failed', err?.message);
-    }
+    const say = prof.reviews.length
+      ? `I read ${prof.reviews.length} Google reviews${avg ? ` (${avg}★)` : ''}${filled.length ? ` and filled in your ${filled.join(', ')}` : ''}.`
+      : prof.reviews_error ? `I read your Google profile${filled.length ? ` and filled in your ${filled.join(', ')}` : ''}. ${prof.reviews_error.say}`
+      : `I read your Google profile${filled.length ? ` and filled in your ${filled.join(', ')}` : ''}. There are no reviews yet.`;
+    return res.status(200).json({ ok: true, reviews: prof.reviews.length, stored, avg_rating: avg, filled, reviews_error: prof.reviews_error?.code || null, say });
   } catch (e) {
-    return res.status(500).json({ ok: false, error: String(e?.message || e) });
+    return res.status(500).json({ ok: false, error: String(e?.message || e), say: 'Something went wrong reading Google. Try again in a moment.' });
   }
 }

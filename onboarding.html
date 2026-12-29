@@ -295,6 +295,10 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
             <small>PDF, Word, CSV or text. Lola learns from documents; a client list goes straight into Clients.</small></label>
           <div class="files" id="learnFileList"></div>
         </div>
+        <div class="field" id="googleBox"><label>Google Business Profile</label>
+          <button class="btn-g" type="button" id="googleBtn" onclick="connectGoogle()">Connect Google · read every review</button>
+          <small class="hint" id="googleNote" style="display:block;font-size:12px;color:var(--muted);margin-top:6px">Optional. Lola reads all your reviews, hours and what clients love. You choose which Google account.</small>
+        </div>
         <div class="actions" style="gap:10px;flex-wrap:wrap">
           <button class="btn-p" id="learnBtn" onclick="learnNow()">Teach Lola</button>
           <button class="btn-g" onclick="skipLearn()">Skip for now</button>
@@ -911,6 +915,29 @@ function renderSetup(d){
     document.getElementById('errPrices').textContent=bad?bad+' could not be saved — set them in Services.':'';
   };
 }
+async function connectGoogle(){
+  const b=document.getElementById('googleBtn'),n=document.getElementById('googleNote');
+  b.disabled=true;b.textContent='Opening Google…';
+  try{
+    const r=await fetchJson('/api/oauth/connect?provider=google_gmb&format=json&next=onboarding',{headers:{Authorization:'Bearer '+S.token}},12000);
+    if(r.ok&&r.b&&r.b.url){location.href=r.b.url;return;}
+    n.textContent='I couldn\u2019t open Google just now. Try again in a moment.';
+  }catch(e){n.textContent='I couldn\u2019t open Google just now. Try again in a moment.';}
+  b.disabled=false;b.textContent='Connect Google \u00b7 read every review';
+}
+async function readGoogle(){
+  const b=document.getElementById('googleBtn'),n=document.getElementById('googleNote');
+  if(!b||!n) return;
+  b.disabled=true;b.textContent='Reading your Google profile\u2026';
+  try{
+    const r=await fetchJson('/api/onboarding/step2b-gmb-ingest',{method:'POST',headers:{Authorization:'Bearer '+S.token}},58000);
+    const d=r.b||{};
+    n.style.color=d.ok?'':'var(--muted)';
+    n.textContent=d.say||(d.ok?'Google connected.':'I couldn\u2019t read Google just now.');
+    b.textContent=d.ok?'Google connected \u2713':'Try Google again';
+    b.disabled=!!d.ok;
+  }catch(e){n.textContent='I couldn\u2019t read Google just now. Try again.';b.textContent='Try Google again';b.disabled=false;}
+}
 function learnAgain(){document.getElementById('learnWork').style.display='none';document.getElementById('learnForm').style.display='block';setOrb('idle');}
 function skipLearn(){
   try{sessionStorage.setItem('lola.welcome',JSON.stringify({say:'Welcome to LolaDesk. I’m answering your line now. Tell me your website or paste your menu anytime and I’ll learn your salon.',suggestions:['Learn my website','Catch me up on today']}));}catch(e){}
@@ -935,7 +962,7 @@ function skipLearn(){
         if(t.gmb_url) setTimeout(()=>{const el=document.getElementById('learnMaps');if(el&&!el.value)el.value=t.gmb_url;},0);
         document.querySelectorAll('#learnDone .btn-p').forEach(b=>{b.setAttribute('onclick',"location.href='/dashboard'");b.textContent='Back to LolaDesk';});
         document.querySelectorAll('#learnForm .btn-g').forEach(b=>{b.setAttribute('onclick',"location.href='/dashboard'");b.textContent='Cancel';});
-        go(6);return;
+        go(6);if(Q.get('google')==='1') readGoogle();return;
       }
     }catch(e){}
     location.replace('/login?next='+encodeURIComponent('/onboarding?learn=1'));return;

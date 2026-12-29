@@ -61,7 +61,8 @@ export default async function handler(req, res){
         try{ await finishSquare(saved, tokens); }catch(_){ /* connected either way — the daily check finishes it */ }
       }
     }
-    res.writeHead(302, { Location: `/settings.html?connect=success&provider=${provider}` });
+    const back = ['/onboarding?learn=1&google=1'].includes(state.next) ? state.next : null;
+    res.writeHead(302, { Location: back || `/settings.html?connect=success&provider=${provider}` });
     return res.end();
   }catch(e){ await rememberFailure(null, String(e?.message || e)); res.writeHead(302, { Location: `/settings.html?connect=error&reason=${encodeURIComponent(String(e?.message || e).slice(0,160))}` }); return res.end(); }
 }

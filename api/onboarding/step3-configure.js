@@ -49,7 +49,8 @@ export default async function handler(req, res){
     const bookingUrl = safeUrl(input.bookingUrl || input.booking_url || tenant.booking_url || '');
     const platform = String(input.platform || 'link').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
 
-    const tenantPatch = { persona: personality, lolabrain_voice: voice, lolabrain_personality: personality };
+    // Lola's voice is canonical platform-wide, and `tenants` has no voice columns: only the persona is saved here.
+    const tenantPatch = { persona: personality };
     if(services && services.length) tenantPatch.services = services;
     if(bookingUrl) tenantPatch.booking_url = bookingUrl;
     const tenantResult = await client.from('tenants').update(tenantPatch).eq('id', tenant.id).select().maybeSingle();

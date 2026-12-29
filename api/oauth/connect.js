@@ -23,7 +23,10 @@ export default async function handler(req, res){
       return res.end();
     }
     const connector = getConnector(provider);
-    const state = sealState({ tid: tenant.id, provider, siteId });
+    // Where to land afterwards: only a fixed, allow-listed page (never a free-form URL).
+    const NEXT = { onboarding: '/onboarding?learn=1&google=1' };
+    const next = NEXT[url.searchParams.get('next')] || undefined;
+    const state = sealState({ tid: tenant.id, provider, siteId, next });
     const authUrl = provider === 'shopify' ? connector.getAuthUrl(state, { shop }) : connector.getAuthUrl(state);
     if(wantsJson) return res.status(200).json({ ok:true, url: authUrl });
     res.writeHead(302, { Location: authUrl });
