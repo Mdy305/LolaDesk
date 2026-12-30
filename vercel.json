@@ -111,6 +111,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/gmb-autoreply",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/api/cron/publish-reviews",
       "schedule": "0 * * * *"
     },

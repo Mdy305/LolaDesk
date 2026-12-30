@@ -8,6 +8,7 @@ import { resolveInboundTenant } from './lib/tenant-resolver.js';
 // sendSMS usable inside this file, so every reply here used to throw silently.
 import { sendSMS } from './lib/sms.js';
 import { db } from './lib/db.js';
+import { isManual, holdForOwner } from './lib/manual-mode.js';
 import { isHotLead, escalateLead, relayOwnerReply } from './lib/lead-relay.js';
 import { forwardToOwner } from './lib/owner-forward.js';
 export { sendSMS };
@@ -304,6 +305,15 @@ async function handleText(raw,res,noteEvent,signed=false){
     const deadline = new Promise((resolve) => { timer = setTimeout(() => { console.warn('[sms] photo step hit its 15s deadline — answering text-only'); resolve(''); }, PHOTO_DEADLINE_MS); });
     try{ photoContext = await Promise.race([work, deadline]); }finally{ clearTimeout(timer); }
   }
+  // Owner switched this client to Manual in the inbox: Lola stays quiet, the owner still gets the text.
+  try{
+    if(await isManual(db(), conv, { tenantId: row.id, clientId: client?.id, channel })){
+      if(conv?.id){ await logMessage({ conversationId: conv.id, tenantId: row.id, role:'user', agent:'lola', content:text }); await holdForOwner(db(), conv, text); }
+      try{ await forwardToOwner(row, { channel, who: client?.name || '', phone: fromN, text, reply: '' }); }catch{}
+      await logUsage(row.id, 'ai_reply_paused', 1, { channel, reason: 'owner_manual' });
+      return res.status(200).json({ ok:true, handled:'manual' });
+    }
+  }catch{}
   // One Lola: same memory and the same hands (check times, book, move, cancel) as on the phone.
   let reply = '';
   try{

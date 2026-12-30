@@ -18,6 +18,7 @@ import { appUrl } from './telnyx-client.js';
 import { encrypt, decrypt } from './crypto.js';
 import { getOrStartConversation, getConversationHistory, logMessage, logUsage, setClientMemory } from './db.js';
 import { answerClient } from './client-brain.js';
+import { isManual, holdForOwner } from './manual-mode.js';
 import { linkedClient, linkTurn, linkNote, verifiedChatKey } from './identity-link.js';
 import { holderOf, TAKEN_SAY } from './channel-store.js';
 
@@ -144,6 +145,12 @@ export async function handleInstagramEvent(c, event, { answer = answerClient, se
       }
       let conv = null, history = [];
       try { conv = await getOrStartConversation(tenant.id, { clientId: who.client?.id, participant: who.client?.id ? undefined : 'ig:' + m.sender.id, channel: 'instagram', agent: 'lola' }); if (conv?.id) history = (await getConversationHistory(conv.id, 10)) || []; } catch (_) {}
+      // Owner switched this client to Manual: keep their words, flag the thread, stay quiet.
+      if (await isManual(c, conv, { tenantId: tenant.id, clientId: who.client?.id, channel: 'instagram' })) {
+        try { if (conv?.id) await logMessage({ conversationId: conv.id, tenantId: tenant.id, role: 'user', agent: 'lola', content: text }); } catch (_) {}
+        await holdForOwner(c, conv, text);
+        done.push({ tenant: tenant.id, skipped: 'manual' }); continue;
+      }
       const tz = (await c.from('booking_settings').select('timezone').eq('tenant_id', tenant.id).maybeSingle().then((r) => r.data?.timezone).catch(() => null)) || 'America/New_York';
       const ans = await answer({ tenant, client: who.client, channel: 'instagram', text, history: history.filter((h) => typeof h.content === 'string'), phone: who.phone, contactPhone: who.phone ? null : (link.contactPhone || null), memoryKey: who.key, tz, extra: linkNote(link) });
       try { await send(token, m.sender.id, ans.reply); } catch (e) { done.push({ error: String(e?.message || e) }); continue; }

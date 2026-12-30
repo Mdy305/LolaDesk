@@ -97,3 +97,30 @@ test('invalid widget key is rejected', async () => {
   const res = await call({ method: 'GET', url: '/api/widget-chat?slug=salon-d&key=WRONG', headers: {}, body: {} });
   assert.equal(res.status, 401);
 });
+
+test('Manual switch: the website chat tells the visitor a person will reply, and Lola stays quiet', async () => {
+  fake.reset();
+  fake.seed('tenants', [{ id: 't5', slug: 'salon-e', name: 'Salon E', booking_url: null, services: [] }]);
+  const key = widgetKeyFor('salon-e');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({}) });
+  const say = (message) => call({ method: 'POST', url: '/api/widget-chat', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug: 'salon-e', key, visitor_id: 'v-manual', message }) });
+  try{
+    const first = await say('hi, do you have anything tomorrow?');
+    assert.equal(first.status, 200);
+    const conv = fake.all('conversations').find(c => c.channel === 'web');
+    assert.ok(conv, 'the visitor’s thread exists');
+    const { setManual } = await import('../api/lib/manual-mode.js');
+    assert.equal((await setManual(fake, 't5', conv.id, true)).ok, true);
+
+    const second = await say('hello? I want to book');
+    assert.equal(second.status, 200);
+    assert.match(second.json.reply, /someone from the salon will reply/i);
+    assert.ok(!second.json.reply.includes('/book?t='), 'no booking-link sales pitch while the owner has the thread');
+    assert.equal(fake.all('conversations').find(c => c.id === conv.id).unread, true);
+
+    await setManual(fake, 't5', conv.id, false);
+    const third = await say('ok, can I book?');
+    assert.ok(!/someone from the salon will reply/i.test(third.json.reply), 'Lola is back');
+  } finally { globalThis.fetch = realFetch; }
+});

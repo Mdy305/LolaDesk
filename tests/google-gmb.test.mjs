@@ -47,14 +47,16 @@ function json(payload, status = 200){
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(payload), json: async () => payload };
 }
 
+let stubV4Down = false;   // true → the new Reviews API answers 403, so the v4.9 fallback is used
 function stubGoogle(reviews){
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url);
     if (u.includes('oauth2.googleapis.com/token')) return json({ access_token: 'gtok', refresh_token: 'gref', expires_in: 3600 });
-    if (u.includes('/accounts?') || u.endsWith('/accounts')) return json({ accounts: [{ name: 'accounts/ACCT1', accountName: 'Salon A' }] });
-    if (u.includes('/locations?')) return json({ locations: [{ name: 'accounts/ACCT1/locations/LOC1', locationName: 'Salon A' }] });
-    if (u.includes('/reviews?')) return json({ reviews });
+    if (u.startsWith('https://mybusinessaccountmanagement.googleapis.com/v1/accounts')) return json({ accounts: [{ name: 'accounts/ACCT1', accountName: 'Salon A' }] });
+    if (u.startsWith('https://mybusinessbusinessinformation.googleapis.com/v1/accounts/ACCT1/locations?')) return json({ locations: [{ name: 'locations/LOC1', title: 'Salon A' }] });
+    if (u.startsWith('https://businessprofilereviews.googleapis.com/v1alpha/locations/LOC1/reviews?')) return stubV4Down ? json({ error: { message: 'API not enabled' } }, 403) : json({ reviews });
+    if (u.startsWith('https://mybusiness.googleapis.com/v4/accounts/ACCT1/locations/LOC1/reviews?')) return json({ reviews });
     throw new Error('unmocked Google path: ' + u);
   };
   return realFetch;
@@ -136,4 +138,26 @@ test('import-google 400s with a clear message when Google is not connected', asy
   });
   assert.equal(res.status, 400);
   assert.ok(res.json.error.includes('Connect Google reviews first'));
+});
+
+test('listReviews falls back to the v4.9 API when the new Reviews API is not enabled', async () => {
+  const realFetch = stubGoogle([{ name: 'accounts/ACCT1/locations/LOC1/reviews/R9', starRating: 'FIVE', comment: 'Lovely', reviewer: { displayName: 'Pat' }, createTime: '2026-08-01T10:00:00Z' }]);
+  stubV4Down = true;
+  try {
+    const { listReviews } = await import('../api/lib/connectors/google-gmb.js');
+    const reviews = await listReviews({ access_token: 'gtok' });
+    assert.equal(reviews.length, 1);
+    assert.equal(reviews[0].author, 'Pat');
+    assert.equal(reviews[0].replied, false);
+  } finally { stubV4Down = false; globalThis.fetch = realFetch; }
+});
+
+test('a review the owner already answered on Google is marked replied', async () => {
+  const realFetch = stubGoogle([{ name: 'locations/LOC1/reviews/R1', starRating: 'FIVE', comment: 'Great', reviewer: { displayName: 'Sam' }, createTime: '2026-08-01T10:00:00Z', reviewReply: { comment: 'Thanks Sam!' } }]);
+  try {
+    const { listReviews } = await import('../api/lib/connectors/google-gmb.js');
+    const [r] = await listReviews({ access_token: 'gtok' });
+    assert.equal(r.replied, true);
+    assert.equal(r.reviewId, 'locations/LOC1/reviews/R1');
+  } finally { globalThis.fetch = realFetch; }
 });
