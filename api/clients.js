@@ -84,23 +84,34 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = jsonBody(req);
+      // The clients page flips a client's WhatsApp opt-in with POST { id, whatsapp_enabled }. That is an
+      // update of THAT client (this salon's only) — it used to fall through and create a blank client.
+      if (body.id && typeof body.whatsapp_enabled === 'boolean') {
+        const { data, error } = await c.from('clients')
+          .update({ whatsapp_enabled: body.whatsapp_enabled })
+          .eq('id', body.id).eq('tenant_id', tenant.id).select().single();
+        if (error || !data) return res.status(404).json({ ok: false, error: 'client_not_found' });
+        return res.json({ ok: true, client: data });
+      }
+      // A single "name" is split into first / last so every salon record has both.
+      const parts = String(body.name || '').trim().split(/\s+/).filter(Boolean);
       const { data, error } = await c.from('clients').insert({
         tenant_id: tenant.id,
-        first_name: body.first_name || null,
-        last_name: body.last_name || null,
+        first_name: body.first_name || parts[0] || null,
+        last_name: body.last_name || parts.slice(1).join(' ') || null,
         name: body.name || [body.first_name, body.last_name].filter(Boolean).join(' ') || null,
         phone: body.phone || null,
         email: body.email || null
       }).select().single();
       if (error) throw error;
-      return res.json({ ok: true, client: data });
+      return res.status(201).json({ ok: true, client: data });
     }
 
     if (req.method === 'PATCH') {
       if (!id) return res.status(400).json({ ok: false, error: 'missing_id' });
       const body = jsonBody(req);
       const patch = {};
-      ['first_name', 'last_name', 'name', 'phone', 'email', 'rebook_nudge_opt_out'].forEach(k => {
+      ['first_name', 'last_name', 'name', 'phone', 'email', 'rebook_nudge_opt_out', 'whatsapp_enabled'].forEach(k => {
         if (k in body) patch[k] = body[k];
       });
       const { data, error } = await c.from('clients')

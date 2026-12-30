@@ -35,6 +35,12 @@ export const TEMPLATES = [
     sample: ['Sarah', 'Blowout', 'MMA Salon', 'Tuesday, October 14 at 11:00 AM']
   },
   {
+    // Account notifications to the salon's own owner (new client message, held review, weekly proof…).
+    name: 'owner_update', category: 'UTILITY', language: LANGUAGE,
+    text: 'LolaDesk update for {{1}}: {{2}} Open your LolaDesk inbox to reply or change anything.',
+    sample: ['MMA Salon', 'Sarah texted: Do you have anything Saturday? Lola answered: Yes, 2pm works.']
+  },
+  {
     name: 'missed_call_followup', category: 'UTILITY', language: LANGUAGE,
     text: 'Hi, this is {{1}}. Sorry we missed your call! Reply to this message and we will help you book or answer any questions.',
     sample: ['MMA Salon']
@@ -293,4 +299,25 @@ export async function planWhatsApp(c, { tenantId, clientId, templateName, params
   const t = templateName ? await approvedTemplate(c, tenantId, templateName) : null;
   if (!t) return null;
   return { type: 'WHATSAPP', template: { ...t, params: params.map((p) => String(p == null ? '' : p).slice(0, 200) || '-') } };
+}
+
+/**
+ * Tell the SALON OWNER something by WhatsApp — from the salon's own WhatsApp number, with the approved
+ * `owner_update` template (owners aren't clients, so there is no 24h window to lean on).
+ * → { sent, reason }. Never throws; a refusal just means the caller falls back to SMS.
+ */
+export async function sendOwnerWhatsApp(c, tenant, to, text, { send = null } = {}) {
+  try {
+    if (!tenant?.id || !to || !String(text || '').trim()) return { sent: false, reason: 'nothing_to_send' };
+    if (!(await tenantWhatsAppReady(c, tenant.id))) return { sent: false, reason: 'whatsapp_not_connected' };
+    const t = await approvedTemplate(c, tenant.id, 'owner_update');
+    if (!t) return { sent: false, reason: 'template_not_approved' };
+    // Meta rejects newlines/tabs and long runs of spaces inside a template parameter.
+    const clean = String(text).replace(/\s+/g, ' ').trim().slice(0, 600);
+    const name = String(tenant.name || 'your salon').replace(/\s+/g, ' ').slice(0, 60);
+    const sender = send || (await import('./sms.js')).sendWhatsAppTemplate;
+    const r = await sender({ tenant, to, template: { ...t, params: [name, clean] }, skipOptOut: true });
+    const ok = !!(r && !r.skipped && !r.failed && !r.error);
+    return ok ? { sent: true } : { sent: false, reason: (r && r.reason) || 'refused' };
+  } catch (e) { return { sent: false, reason: String(e?.message || e).slice(0, 80) }; }
 }
