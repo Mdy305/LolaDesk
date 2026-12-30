@@ -12,6 +12,8 @@
  *   POST  → reply to every unreplied review now → { ok, reviewed, replied,
  *           already, errors[] }  (deduped forever by review_id)
  *   PATCH → { auto_reply_gmb: bool } → per-salon opt-in toggle
+ *   POST  { approve: reviewId, text? } | { skip: reviewId } → decide on a low-star draft Lola is holding
+ *         (with the toggle on, 4★+ reviews are answered by the hourly job; 1–3★ wait here for the owner)
  *
  * Needs the tenant's 'google_gmb' OAuth integration (Settings → Integrations →
  * Google reviews). Reply copy: Lola's persona via llm.js, with a deterministic
@@ -22,25 +24,10 @@ import { bearer, getUserFromToken } from '../lib/auth.js';
 import { resolveTenantForUser } from '../lib/tenant-access.js';
 import { db, getTenantIntegrations } from '../lib/db.js';
 import { getConnector } from '../lib/aggregator.js';
-import { chat } from '../lib/llm.js';
+import { draftReply, decideHeld } from '../lib/gmb-autoreply.js';
+import { gbpConnection } from '../lib/gbp.js';
 
 const MESSAGING_NOTE = 'Google retired Maps chat (Business Messages) on 2024-07-31 — review replies are the live way Lola answers customers on Google.';
-
-async function draftReply(tenant, review){
-  const first = String(review.author || '').split(' ')[0] || 'friend';
-  const system = [
-    `You are Lola, the AI front desk manager for ${tenant.name || 'this salon'}.`,
-    'Write a short, warm, human public reply to a Google review.',
-    'Rules: under two sentences; thank a positive reviewer by name and invite them back; for a negative review, acknowledge their experience sincerely, never argue or sound defensive, and mention they can call the salon to make it right; never invent details not in the review; no corporate filler like "we appreciate your feedback".'
-  ].join(' ');
-  const r = await chat({ system, messages: [{ role: 'user', content: review.body || 'Thank you!' }], maxTokens: 120, temperature: 0.6 });
-  const text = (r.ok && r.text) ? r.text.trim() : '';
-  if(text && text.length >= 10) return text;
-  // Deterministic fallback — Lola never goes silent on a review.
-  return Number(review.rating) >= 4
-    ? `Thank you so much for the kind words, ${first}! We're thrilled you loved your visit — come back and see us anytime. — Lola, front desk of ${tenant.name}`
-    : `Thank you for your feedback — we're sorry this visit didn't meet your expectations. Please call ${tenant.phone_number || 'the salon'} and we'll make it right. — Lola, front desk of ${tenant.name}`;
-}
 
 export default async function handler(req, res){
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -67,11 +54,16 @@ export default async function handler(req, res){
         .eq('tenant_id', tenant.id)
         .order('posted_at', { ascending: false })
         .limit(10);
+      const { data: waiting } = await client.from('gmb_reviews')
+        .select('review_id,reviewer_name,star_rating,comment,ai_reply_draft,create_time')
+        .eq('tenant_id', tenant.id).eq('status', 'needs_approval')
+        .order('create_time', { ascending: false }).limit(20);
       return res.status(200).json({
         ok: true,
         connected,
         auto_reply_gmb: Boolean(tenant.auto_reply_gmb),
         recent: recent || [],
+        needs_approval: waiting || [],
         note: connected ? MESSAGING_NOTE : 'Connect Google reviews first — Settings → Integrations → Google reviews.'
       });
     }
@@ -90,8 +82,18 @@ export default async function handler(req, res){
     if(req.method === 'POST'){
       if(!gmb?.access_token) return res.status(400).json({ ok: false, error: 'Connect Google reviews first — Settings → Integrations → Google reviews.' });
 
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      if(body.approve || body.skip){
+        const r = await decideHeld(client, tenant, String(body.approve || body.skip), body.approve ? 'approve' : 'skip', { text: body.text });
+        return res.status(r.status && r.status !== 'replied' && r.status !== 'skipped' ? r.status : 200).json(r.ok ? { ok: true, status: r.status } : { ok: false, error: r.error });
+      }
+
+      // A fresh Google token (the stored one lasts an hour) and the right location, via the same lookup onboarding uses.
+      const conn = await gbpConnection(tenant.id);
+      if(!conn.ok) return res.status(400).json({ ok: false, error: conn.say || 'Connect Google reviews first — Settings → Integrations → Google reviews.' });
       const connector = getConnector('google_gmb');
-      const reviews = await connector.listReviews(gmb);
+      const live = { access_token: conn.token, account: conn.account, accountId: String(conn.account || '').split('/').pop() };
+      const reviews = (await connector.listReviews(live, { account: conn.account, location: conn.location })).filter(r => !r.replied);
       if(!reviews.length) return res.status(200).json({ ok: true, reviewed: 0, replied: 0, already: 0, errors: [], note: 'No reviews on your Google Business Profile yet.' });
 
       const { data: logRows } = await client.from('gmb_review_replies').select('review_id').eq('tenant_id', tenant.id);
@@ -102,7 +104,7 @@ export default async function handler(req, res){
         if(!review.reviewId || already.has(review.reviewId)) continue;
         try{
           const reply = await draftReply(tenant, review);
-          await connector.replyToReview(gmb, review.reviewId, reply);
+          await connector.replyToReview(live, review.reviewId, reply);
           const { error } = await client.from('gmb_review_replies').insert({
             tenant_id: tenant.id,
             review_id: review.reviewId,

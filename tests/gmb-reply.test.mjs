@@ -47,8 +47,8 @@ process.env.SUPABASE_SERVICE_KEY = 'fake-service-key';
 
 const { default: handler } = await import('../api/reviews/gmb-reply.js');
 
-const R1 = 'accounts/ACCT1/locations/LOC1/reviews/REV1';
-const R2 = 'accounts/ACCT1/locations/LOC1/reviews/REV2';
+const R1 = 'locations/LOC1/reviews/REV1';
+const R2 = 'locations/LOC1/reviews/REV2';
 
 function json(payload, status = 200){
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(payload), json: async () => payload };
@@ -61,14 +61,15 @@ function stubGoogle(reviews){
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url);
     if (u.includes('oauth2.googleapis.com/token')) return json({ access_token: 'gtok', expires_in: 3600 });
-    if (u.endsWith('/accounts') || u.includes('/accounts?')) return json({ accounts: [{ name: 'accounts/ACCT1' }] });
-    if (u.includes('/locations?')) return json({ locations: [{ name: 'accounts/ACCT1/locations/LOC1' }] });
-    if (u.includes(':updateReply')) {
+    if (u.startsWith('https://mybusinessaccountmanagement.googleapis.com/v1/accounts')) return json({ accounts: [{ name: 'accounts/ACCT1' }] });
+    if (u.startsWith('https://mybusinessbusinessinformation.googleapis.com/v1/accounts/ACCT1/locations?')) return json({ locations: [{ name: 'locations/LOC1', title: 'Salon A' }] });
+    if (u.startsWith('https://businessprofilereviews.googleapis.com/v1alpha/') && u.endsWith('/reply')) {
       const body = JSON.parse(opts.body || '{}');
-      postedReplies.push({ name: u.split('/v1/')[1].split(':updateReply')[0], comment: body?.comment?.comment || '' });
-      return json({ comment: { comment: body?.comment?.comment } });
+      assert.equal(opts.method, 'PATCH');
+      postedReplies.push({ name: u.split('/v1alpha/')[1].replace(/\/reply$/, ''), comment: body?.comment || '' });
+      return json({ comment: body?.comment });
     }
-    if (u.includes('/reviews?')) return json({ reviews });
+    if (u.startsWith('https://businessprofilereviews.googleapis.com/v1alpha/locations/LOC1/reviews?')) return json({ reviews });
     throw new Error('unmocked Google path: ' + u);
   };
   return realFetch;

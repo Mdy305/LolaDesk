@@ -160,7 +160,16 @@ export async function notifyOwner(tenant, text, { subject = 'Your LolaDesk accou
   if (sms) {
     try {
       const to = ownerPhone(tenant);
-      if (to) { const r = await sendSms({ tenant, to, body: text }); out.texted = !!(r && !r.skipped && !r.error && !r.failed); }
+      if (to) {
+        // WhatsApp first when the salon has it (no 10DLC wait, no carrier filtering); SMS is the backup.
+        try {
+          const { sendOwnerWhatsApp } = await import('./whatsapp-setup.js');
+          const { db } = await import('./db.js');
+          const wa = await sendOwnerWhatsApp(db(), tenant, to, text);
+          if (wa.sent) { out.texted = true; out.whatsapp = true; }
+        } catch (_) {}
+        if (!out.texted) { const r = await sendSms({ tenant, to, body: text }); out.texted = !!(r && !r.skipped && !r.error && !r.failed); }
+      }
     } catch (_) {}
   }
   if (email && tenant.owner_email) {

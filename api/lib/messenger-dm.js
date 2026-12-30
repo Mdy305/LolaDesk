@@ -29,6 +29,7 @@ import crypto from 'node:crypto';
 import { appUrl } from './telnyx-client.js';
 import { getOrStartConversation, getConversationHistory, logMessage, logUsage, setClientMemory, getClientMemory } from './db.js';
 import { answerClient } from './client-brain.js';
+import { isManual, holdForOwner } from './manual-mode.js';
 import { linkedClient, linkTurn, linkNote, verifiedChatKey } from './identity-link.js';
 import { sealToken, openToken, canSeal, saveChannelRow, holderOf, noteChannelError, TAKEN_SAY } from './channel-store.js';
 
@@ -266,6 +267,12 @@ export async function handleMessengerEvent(c, event, { answer = answerClient, se
       }
       let conv = null, history = [];
       try { conv = await getOrStartConversation(tenant.id, { clientId: who.client?.id, participant: who.client?.id ? undefined : 'fb:' + psid, channel: 'messenger', agent: 'lola' }); if (conv?.id) history = (await getConversationHistory(conv.id, 10)) || []; } catch (_) {}
+      // Owner switched this client to Manual: keep their words, flag the thread, stay quiet.
+      if (await isManual(c, conv, { tenantId: tenant.id, clientId: who.client?.id, channel: 'messenger' })) {
+        try { if (conv?.id) await logMessage({ conversationId: conv.id, tenantId: tenant.id, role: 'user', agent: 'lola', content: text }); } catch (_) {}
+        await holdForOwner(c, conv, text);
+        done.push({ tenant: tenant.id, skipped: 'manual' }); continue;
+      }
       const tz = (await c.from('booking_settings').select('timezone').eq('tenant_id', tenant.id).maybeSingle().then((r) => r.data?.timezone).catch(() => null)) || 'America/New_York';
       const ans = await answer({ tenant, client: who.client, channel: 'messenger', text, history: history.filter((h) => typeof h.content === 'string'), phone: who.phone, contactPhone: who.phone ? null : (link.contactPhone || null), memoryKey: who.key, tz, extra: linkNote(link) });
       const reply = String(ans?.reply || '').trim() || 'Thanks for your message! What can I help you book?';

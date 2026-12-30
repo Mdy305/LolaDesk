@@ -32,6 +32,7 @@ import {
   getOrStartConversation, getConversationHistory, logMessage, logUsage
 } from './lib/db.js';
 import { db as __db } from './lib/db.js';
+import { isManual, holdForOwner } from './lib/manual-mode.js';
 import { chat } from './lib/llm.js';
 import { derivedSecret } from './lib/derived-secret.js';
 import { allow as allowRate } from './lib/public-rate-limit.js';
@@ -177,7 +178,11 @@ export default async function handler(req, res){
      email), verified, in whatever booking system the salon uses (lib/client-brain → lola-tools) ── */
   const intent = detectLolaIntent(message);
   let reply = '';
-  try{
+  // Owner switched this visitor to Manual in the inbox: no AI answer; the visitor is told a person will reply.
+  let manual = false;
+  try{ manual = await isManual(__db(), conv, { tenantId: tenant.id, clientId: client?.id, channel: 'web' }); }catch{}
+  if(manual){ reply = 'Got it — someone from the salon will reply to you here shortly.'; try{ await holdForOwner(__db(), conv, message); }catch{} }
+  if(!manual) try{
     const { answerClient } = await import('./lib/client-brain.js');
     const { linkNote } = await import('./lib/identity-link.js');
     const out = await answerClient({ tenant, client: verified?.client || client, channel: 'web', text: message, history,
@@ -186,7 +191,7 @@ export default async function handler(req, res){
     // Her brain unreachable → the grounded answer below (it always links a working booking page).
     reply = out?.ok ? String(out.reply || '').trim() : '';
   }catch(e){ console.warn('[widget-chat] brain:', String(e?.message || e).slice(0, 160)); }
-  if(!reply){
+  if(!reply && !manual){
     const memoryBlock = buildClientMemoryBlock(profile) || '';
     const system = buildLolaSystemPrompt({ tenant, channel: 'web', intent, memoryBlock })
       + '\nYou are chatting on the salon\'s website with a potential client. Be warm and brief (1–3 sentences). Your #1 goal is getting them booked: offer to take their name, number, service, and preferred time.'
