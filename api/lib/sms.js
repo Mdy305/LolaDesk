@@ -13,6 +13,7 @@
  */
 import { e164, isOptedOut, db as _smsDb } from './db.js';
 import { resolveInboundTenant } from './tenant-resolver.js';
+import { decideTouch, recordTouch } from './conductor.js';
 
 // The historical alias: every pre-existing call site imports `sendSMS`.
 export { sendSms as sendSMS };
@@ -68,17 +69,23 @@ async function _sendSmsCore({
  * reports {skipped, reason} on missing key/recipients/Telnyx errors, and
  * never throws. Kept here so the reason-shape moves with the owner.
  */
-export async function sendAutopilotSms({ from, to, text, tenantId } = {}) {
+export async function sendAutopilotSms({ from, to, text, tenantId, agent = null, now = Date.now() } = {}) {
   if (!process.env.TELNYX_API_KEY) return { skipped: true, reason: 'TELNYX_API_KEY not set' };
   if (!from || !to) return { skipped: true, reason: 'missing from/to' };
   if (tenantId) {
     try { if (await isOptedOut(tenantId, to)) return { skipped: true, reason: 'opted_out' }; } catch { }
+  }
+  // The conductor: one rule set for every proactive text (quiet hours, daily/weekly cap per client).
+  if (tenantId) {
+    const verdict = await decideTouch({ tenantId, to, now });
+    if (!verdict.allow) return { sent: false, skipped: true, reason: verdict.reason };
   }
   try {
     const r = await sendSms({ from: e164(from), to: e164(to), text, tenantId });
     // A refused / skipped text (opt-out, bad number, 10DLC block, no balance) is NOT sent:
     // autopilot only marks a client "contacted" when this says sent.
     const sent = !!r && !r.skipped && !r.failed;
+    if (sent && tenantId) await recordTouch({ tenantId, to, agent, now });
     return sent ? { sent: true } : { sent: false, skipped: true, failed: !!r?.failed, reason: r?.reason || 'not_sent' };
   } catch (e) {
     return { skipped: true, reason: String(e?.message || e) };

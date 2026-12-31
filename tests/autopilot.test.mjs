@@ -184,13 +184,12 @@ test('full run: all seven agents act, ledger rows written, opt-outs respected', 
     const healLedger = fake.all('agent_runs').find(r => r.agent === 'sync-self-heal');
     assert.ok(healLedger.details.actions[0].tenant_id === 't1');
 
-    // 5 · review-request texted the client whose appointment just ended.
-    assert.equal(byAgent['review-request'].status, 'success');
+    // 5 · review-request: that same client (c2) was already texted by rebooking in this run, so the CONDUCTOR
+    // holds the review request back (one proactive text per client per day). Nothing is lost: the agent's own
+    // window keeps them eligible on a later day.
+    assert.equal(byAgent['review-request'].status, 'partial');
     const review = t.sentSms.filter(m => m.text.includes('Yelp:'));
-    assert.equal(review.length, 1);
-    assert.equal(review[0].to, '+13055550111');
-    assert.ok(review[0].text.includes('https://www.yelp.com/biz/salon-a'));
-    assert.ok(review[0].text.includes('https://g.page/r/salona/review'));
+    assert.equal(review.length, 0, 'conductor: no second proactive text to the same client on the same day');
 
     // 6 · callback-recovery called back the missed caller (call1) from the
     // salon line, but never the answered call (call2) or the paused tenant.

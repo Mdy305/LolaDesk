@@ -216,7 +216,7 @@ async function missedCallRecovery({ client, now }){
         }
       }
       const text = missedCallText({ firstName: cl?.first_name, salon: t.name });
-      const r = await sendAutopilotSms({ from: fromNumber, to, text, tenantId: t.id });
+      const r = await sendAutopilotSms({ agent: "missed-call-recovery", from: fromNumber, to, text, tenantId: t.id, now });
       if (r.sent){
         sent++;
         actions.push({ tenant_id: t.id, call_id: call.id, to, status: 'sent' });
@@ -293,7 +293,7 @@ async function rebooking({ client, now }){
         continue;
       }
       const text = bookingFailedText({ firstName: cl.first_name, salon: t.name, service: b.service || 'appointment' });
-      const r = await sendAutopilotSms({ from: fromNumber, to: cl.phone, text, tenantId: t.id });
+      const r = await sendAutopilotSms({ agent: "rebooking", from: fromNumber, to: cl.phone, text, tenantId: t.id, now });
       if (r.sent){
         sent++;
         try{ await setClientMemory(t.id, 'autopilot:', doneKey, new Date(now).toISOString()); }catch{}
@@ -413,7 +413,7 @@ async function reviewRequest({ client, now }){
       if (yelp) links.push(`Yelp: ${yelp}`);
       if (google) links.push(`Google: ${google}`);
       const text = reviewRequestText({ firstName: cl.first_name, salon: t.name, links });
-      const r = await sendAutopilotSms({ from: fromNumber, to: cl.phone, text, tenantId: t.id });
+      const r = await sendAutopilotSms({ agent: "review-request", from: fromNumber, to: cl.phone, text, tenantId: t.id, now });
       if (r.sent){
         sent++;
         try{ await setClientMemory(t.id, 'autopilot:', doneKey, new Date(now).toISOString()); }catch{}
@@ -678,7 +678,7 @@ async function proactiveOutreach({ client, now }){
       const when = localTimeLabel(gap.starts_at, timeZone);
       const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long' }).format(new Date(gap.starts_at));
       const text = gapFillText({ firstName: target.first_name, salon: t.name, day, when, staffName: gap.staff_name });
-      const r = await sendAutopilotSms({ from: fromNumber, to: target.phone, text, tenantId: t.id });
+      const r = await sendAutopilotSms({ agent: "proactive-outreach", from: fromNumber, to: target.phone, text, tenantId: t.id, now });
       if (r.sent){
         sent++;
         offeredAt.set(target.id, now); // don't offer the same client twice this run

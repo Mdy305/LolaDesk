@@ -69,6 +69,8 @@ function makeRes() {
   }];
 }
 
+process.env.LOLA_CONDUCTOR = '0'; // these tests are about the sender's auth/contract, not contact limits
+
 test('database_not_configured is a proper 503 JSON error, not an empty body', async () => {
   // Must run before db() memoizes its client anywhere in this file — the
   // gate's own module-level db() call caches on first success.

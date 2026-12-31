@@ -50,7 +50,7 @@ process.env.TELNYX_LOLA_BRAIN_ID = 'ASSIST-BRAIN';
 const { runAutopilot } = await import('../api/lib/autopilot.js');
 
 // 2026-08-22T10:00:00Z — a Saturday morning in America/New_York (06:00 EDT).
-const NOW = new Date('2026-08-22T10:00:00Z').getTime();
+const NOW = new Date('2026-08-22T16:00:00Z').getTime(); // noon New York: inside text hours
 const DAY = 86400000;
 
 // s1 works every weekday 09:00–17:00 local. Seeding all 7 days makes the
