@@ -219,7 +219,9 @@ export default async function handler(req, res){
       dynamic_variables.salon_paused_note = `IMPORTANT: ${tenant.name || 'This salon'} is not taking requests through Lola right now. Do not check availability, book, move or cancel anything, and do not take messages. Politely tell the caller: ${say}. Then end the call.`;
       dynamic_variables.lola_greeting = discloseGreeting(`Thanks for calling ${tenant.name || 'the salon'}! This is Lola — ${String(say).replace(/[.!\s]+$/, '')}.`);
     }
-    return replyThenBook({ dynamic_variables }, forwarded);
+    // Telnyx native memory (recent conversations with THIS caller on THIS salon line), alongside our own brief.
+    let nm = null; try{ const { nativeMemory } = await import('./lib/native-memory.js'); nm = nativeMemory(fromNumber, toNumber); }catch(_){}
+    return replyThenBook(nm ? { dynamic_variables, memory: nm } : { dynamic_variables }, forwarded);
   }catch(e){
     return res.status(200).json({
       dynamic_variables: {
