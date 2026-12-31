@@ -84,6 +84,11 @@ export async function saveLead({ tenant = null, name = '', phone = '', email = '
     // creates no client and alerts nobody, so a forged request can't spam a salon.
     if (!trusted) return { ok: true, where: 'salon', quiet: true };
     if (lead.phone) { try { await upsertClient(tenant.id, { phone: lead.phone, name: lead.name || undefined, email: lead.email || undefined }); } catch (_) { /* the lead itself is saved */ } }
+    // One place to look: the lead also lands in the inbox as a thread with this person.
+    try {
+      const { mirrorToInbox } = await import('./inbox-mirror.js');
+      await mirrorToInbox({ tenantId: tenant.id, phone: lead.phone, name: lead.name, channel: lead.channel === 'web' ? 'web' : 'voice', text: leadSummary(lead) });
+    } catch (_) { /* the lead itself is saved */ }
     let alerted = false;
     if (alert && (!dup || dup.metadata?.reason !== lead.reason)) {
       try {

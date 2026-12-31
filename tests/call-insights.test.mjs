@@ -175,6 +175,20 @@ test('persistCallInsights teaches Lola: writes a last_call memory per caller', a
   assert.ok(mem.value.at);
 });
 
+test('persistCallInsights puts the call in the inbox: a voice thread with the summary and the unread dot', async () => {
+  fresh();
+  fake.seed('conversations', []); fake.seed('messages', []); fake.seed('clients', []);
+  fake.seed('call_sessions', [{ call_control_id: 'v3:ctrl-13', tenant_id: TENANT, from_number: '+19294568227', to_number: '+14107848940' }]);
+  const parsed = parseInsightsEvent(eventBody({ callControlId: 'v3:ctrl-13', eventId: 'evt-13' }));
+  await persistCallInsights(fake, parsed, classifyResults(parsed.results));
+  const convs = fake.all('conversations');
+  assert.equal(convs.length, 1, 'one inbox thread for the call');
+  assert.equal(convs[0].channel, 'voice');
+  assert.equal(convs[0].tenant_id, TENANT);
+  assert.match(convs[0].last_message, /Booked a balayage for Friday at 2pm/);
+  assert.equal(convs[0].unread, true);
+});
+
 test('persistCallInsights does not write memory without a caller number', async () => {
   fresh();
   fake.seed('call_sessions', [{ call_control_id: 'v3:ctrl-12', tenant_id: TENANT, from_number: null, to_number: '+14107848940' }]);

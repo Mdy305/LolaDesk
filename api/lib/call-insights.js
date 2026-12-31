@@ -146,6 +146,15 @@ export async function persistCallInsights(client, parsed, classified) {
     return { mode: 'error', error: String(e && e.message || e) };
   }
 
+  // ── INBOX: every call Lola handled is a thread the owner can read, next to texts and chats ──
+  if (callId && fromNumber && classified.summary) {
+    try {
+      const { mirrorToInbox } = await import('./inbox-mirror.js');
+      const o = classified.outcome ? ` (${String(classified.outcome).slice(0, 30)})` : '';
+      await mirrorToInbox({ tenantId, phone: fromNumber, channel: 'voice', text: `Phone call${o}: ${classified.summary}` });
+    } catch (_) { /* the call row is saved */ }
+  }
+
   // ── LEARN: Lola remembers every call, per caller ──
   // The insight (summary/outcome) is written to client_memories keyed by the
   // caller's number, so the NEXT call's caller_brief (agent-variables) can

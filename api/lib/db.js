@@ -386,6 +386,14 @@ export async function logMessage({ conversationId, tenantId, role, agent='lola',
   await c.from('messages').insert({
     conversation_id: conversationId, tenant_id: tenantId, role, agent, content
   });
+  // Keep the inbox row current: preview text, newest-first ordering, and the unread dot when the CLIENT
+  // spoke. (No database trigger does this, so without it every thread shows a blank preview and never
+  // looks unread.) Best-effort — a failed preview update must never fail the message itself.
+  try {
+    const patch = { last_message: String(content ?? '').replace(/\s+/g, ' ').trim().slice(0, 200), updated_at: new Date().toISOString() };
+    if (role === 'user') patch.unread = true;
+    await c.from('conversations').update(patch).eq('id', conversationId).eq('tenant_id', tenantId);
+  } catch (_) {}
 }
 
 // Which open thread does this turn belong to?
