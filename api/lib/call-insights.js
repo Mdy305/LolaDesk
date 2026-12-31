@@ -173,6 +173,13 @@ export async function persistCallInsights(client, parsed, classified) {
     } catch (e) {
       /* memory write is best-effort — never fail the webhook */
     }
+    // Same call, into Telnyx Agent Memory (shared with texts). Off unless TELNYX_AGENT_MEMORY=1; never throws.
+    try {
+      const { rememberFact } = await import('./agent-memory.js');
+      const digits2 = String(fromNumber).replace(/\D/g, '');
+      const bits = [classified.outcome && `Outcome: ${classified.outcome}.`, classified.summary && `Summary: ${classified.summary}`, classified.booked ? 'They booked.' : ''].filter(Boolean).join(' ');
+      if (bits) await rememberFact(tenantId, digits2 ? '+' + digits2 : fromNumber, `Phone call on ${new Date().toISOString().slice(0, 10)}. ${bits}`);
+    } catch (_) { /* best-effort */ }
   }
 
   return { mode, callId };

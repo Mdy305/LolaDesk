@@ -44,3 +44,15 @@ export async function ingestExchange(tenantId, phone, { user, assistant, session
     return !!(r && r.ok);
   } catch (_) { return false; }
 }
+
+// Store one plain-language fact (e.g. a call summary). Same text twice writes the same memory, so retries are safe.
+export async function rememberFact(tenantId, phone, text, { fetchImpl = fetch, timeoutMs = 1500 } = {}) {
+  try {
+    if (!memoryEnabled()) return false;
+    const id = profileId(tenantId, phone); if (!id) return false;
+    const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
+    if (!t) return false;
+    const r = await withTimeout(timeoutMs, signal => fetchImpl(`${BASE}/profiles/${encodeURIComponent(id)}/remember`, { method: 'POST', headers: headers(), body: JSON.stringify({ text: t }), signal }));
+    return !!(r && r.ok);
+  } catch (_) { return false; }
+}
