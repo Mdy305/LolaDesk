@@ -103,6 +103,7 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
   <p class="muted" style="margin:6px 0 16px">The brain's vitals, live from Telnyx — is the agent attached, are numbers wired to the right voice connection, and are calls flowing through her right now. Auto-refreshes every 15s.</p>
   <div id="syncNowResult" class="muted" style="margin:0 0 10px;font-size:12.5px"></div>
   <div class="grid" id="lolaKpis"></div>
+  <div style="margin-top:10px"><button class="btn" id="mcpUrlBtn" type="button" onclick="copyMcpUrl(this)">Copy MCP URL</button> <span class="muted">for Telnyx → Tools → MCP Servers (HTTP)</span></div>
   <div id="lolaWrap"><div class="state">Load to watch Lola's routing in real time.</div></div>
 
   <div style="margin-top:34px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -596,6 +597,18 @@ async function syncConnections(){
     btn.disabled = false;
     btn.textContent = orig;
   }
+}
+
+async function copyMcpUrl(btn){
+  const orig = btn.textContent;
+  try{
+    const r = await fetch('/api/admin/mcp-url', { headers:{ Authorization:'Bearer '+token } });
+    const j = await r.json();
+    if(!r.ok || !j.url) throw new Error(j.error || 'failed');
+    await navigator.clipboard.writeText(j.url);
+    btn.textContent = 'Copied';
+  }catch(e){ btn.textContent = 'Could not copy'; }
+  setTimeout(() => { btn.textContent = orig; }, 2500);
 }
 
 async function loadLolaHealth(){
