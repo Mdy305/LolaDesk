@@ -47,7 +47,7 @@ process.env.TELNYX_LOLA_BRAIN_ID = 'ASSIST-BRAIN';
 
 const { default: handler } = await import('../api/cron/autopilot.js');
 
-const NOW = new Date('2026-08-22T10:00:00Z').getTime();
+const NOW = new Date('2026-08-22T16:00:00Z').getTime(); // noon New York: inside outbound-call hours
 
 function seed() {
   fake.reset();

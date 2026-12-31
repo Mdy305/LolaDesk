@@ -51,7 +51,7 @@ const T2 = '22222222-2222-2222-2222-222222222222'; // no line
 const T3 = '33333333-3333-3333-3333-333333333333'; // autopilot paused
 const LINE_1 = '+19294568227';
 
-const NOW = new Date('2026-08-27T12:00:00Z').getTime();
+const NOW = new Date('2026-08-27T16:00:00Z').getTime(); // noon in New York: inside calling hours
 
 let telnyxCalls = [];
 const realFetch = globalThis.fetch;
@@ -178,4 +178,27 @@ test('per-call memory dedup: a previously-called-back call is not called again',
 
 test('announced in the canonical agent registry/order', () => {
   assert.ok(AUTOPILOT_AGENT_ORDER.includes('callback-recovery'));
+});
+test('QUIET HOURS: at 11pm in the salon\'s time nobody is phoned; the caller stays eligible for the morning', async () => {
+  seed(); stubTelnyx();
+  const lateNight = new Date('2026-08-28T03:00:00Z').getTime(); // 11:00pm New York
+  const res = await runAutopilot(fake, { agents: ['callback-recovery'], now: lateNight });
+  const run = res.runs.find(r => r.agent === 'callback-recovery');
+  assert.equal(telnyxCalls.length, 0, 'no call may be placed at night');
+  assert.notEqual(run.status, 'success', 'nothing was called, so the run is not a success');
+  assert.ok(!fake.all('client_memories').some(m => String(m.key).startsWith('callback:')), 'not marked as called back');
+  assert.ok(!fake.all('tenants').find(t => t.id === T1).callback_sent_at, 'cooldown not burned');
+  restoreFetch();
+});
+
+test('call-hours window: 9:00 to 19:59 local; zones respected; bad zone fails closed', async () => {
+  const { withinCallHours } = await import('../api/lib/call-hours.js');
+  const at = iso => new Date(iso).getTime();
+  assert.equal(withinCallHours(at('2026-08-27T12:59:00Z'), 'America/New_York'), false); // 8:59 am
+  assert.equal(withinCallHours(at('2026-08-27T13:00:00Z'), 'America/New_York'), true);  // 9:00 am
+  assert.equal(withinCallHours(at('2026-08-27T23:59:00Z'), 'America/New_York'), true);  // 7:59 pm
+  assert.equal(withinCallHours(at('2026-08-28T00:00:00Z'), 'America/New_York'), false); // 8:00 pm
+  assert.equal(withinCallHours(at('2026-08-27T16:00:00Z'), 'America/Los_Angeles'), true);  // 9 am Pacific
+  assert.equal(withinCallHours(at('2026-08-27T15:00:00Z'), 'America/Los_Angeles'), false); // 8 am Pacific
+  assert.equal(withinCallHours(at('2026-08-27T16:00:00Z'), 'Not/AZone'), false);
 });

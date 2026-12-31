@@ -42,6 +42,7 @@ import { db, isOptedOut, getClientMemory, setClientMemory, listTenantNumberRoute
 import { syncTenantConnections } from './connection-sync.js';
 import { syncTenantAvailability } from './booking-sync.js';
 import { originateCallback } from './call-callback.js';
+import { withinCallHours } from './call-hours.js';
 import { getBookingSettings } from './booking-repository.js';
 import { localDateKey, dayBoundsUtc, localWeekday, zonedLocalToUtc, localTimeLabel } from './timezone.js';
 
@@ -447,6 +448,14 @@ async function callbackRecovery({ client, now }){
   for (const t of tenants){
     // Cooldown: only one callback burst per tenant per 6h.
     if (t.callback_sent_at && (now - new Date(t.callback_sent_at).getTime()) < RECOVERY_COOLDOWN_MS) continue;
+
+    // Quiet hours: only phone people 9:00–20:00 in the salon's own time. Skipped, not dropped — the 24h look-back
+    // keeps them eligible until the window opens.
+    const callSettings = await getBookingSettings(t.id).catch(() => null);
+    if (!withinCallHours(now, callSettings?.timezone || 'America/New_York')){
+      actions.push({ tenant_id: t.id, status: 'skipped', reason: 'outside_call_hours' });
+      continue;
+    }
 
     const { data: calls } = await client.from('calls')
       .select('id,client_id,from_number,status,duration_seconds,created_at')
