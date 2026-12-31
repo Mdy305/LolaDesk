@@ -80,12 +80,17 @@ export async function sendAutopilotSms({ from, to, text, tenantId, agent = null,
     const verdict = await decideTouch({ tenantId, to, now });
     if (!verdict.allow) return { sent: false, skipped: true, reason: verdict.reason };
   }
+  // Best channel for this client: WhatsApp only when they opted in AND wrote there within 24h; otherwise SMS.
+  let channel = 'sms';
+  if (tenantId) {
+    try { const { bestChannel } = await import('./channel-choice.js'); channel = (await bestChannel(_smsDb(), { tenantId, to, now })).channel; } catch (_) { channel = 'sms'; }
+  }
   try {
-    const r = await sendSms({ from: e164(from), to: e164(to), text, tenantId });
+    const r = await sendSms({ from: e164(from), to: e164(to), text, tenantId, ...(channel === 'whatsapp' ? { type: 'WHATSAPP' } : {}) });
     // A refused / skipped text (opt-out, bad number, 10DLC block, no balance) is NOT sent:
     // autopilot only marks a client "contacted" when this says sent.
     const sent = !!r && !r.skipped && !r.failed;
-    if (sent && tenantId) await recordTouch({ tenantId, to, agent, now });
+    if (sent && tenantId) await recordTouch({ tenantId, to, agent, now, channel });
     return sent ? { sent: true } : { sent: false, skipped: true, failed: !!r?.failed, reason: r?.reason || 'not_sent' };
   } catch (e) {
     return { skipped: true, reason: String(e?.message || e) };

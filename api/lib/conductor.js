@@ -62,7 +62,7 @@ export async function decideTouch({ tenantId, to, now = Date.now() } = {}) {
   } catch (_) { return { allow: false, reason: 'ledger_unreadable' }; }
 }
 
-export async function recordTouch({ tenantId, to, agent = null, now = Date.now() } = {}) {
+export async function recordTouch({ tenantId, to, agent = null, now = Date.now(), channel = 'sms' } = {}) {
   if (!conductorEnabled() || !tenantId || !to) return;
-  try { await logUsage(tenantId, TOUCH_KIND, 1, { to: digits(to), agent, at: new Date(now).toISOString() }); } catch (_) {}
+  try { await logUsage(tenantId, TOUCH_KIND, 1, { to: digits(to), agent, channel, at: new Date(now).toISOString() }); } catch (_) {}
 }
