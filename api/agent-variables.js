@@ -203,6 +203,15 @@ export default async function handler(req, res){
       }
     }catch(e){}
 
+    // Telnyx Agent Memory card (long-term, shared with texts). Off unless TELNYX_AGENT_MEMORY=1; ~600ms cap.
+    try{
+      if(tenant?.id && fromNumber && mayRemember){
+        const { getCard } = await import('./lib/agent-memory.js');
+        const card = await getCard(tenant.id, fromNumber);
+        if(card){ memory.caller_known = 'true'; memory.caller_brief = (memory.caller_brief ? memory.caller_brief + ' ' : '') + 'Remembered: ' + card; }
+      }
+    }catch(_){}
+
     // ONE source of truth: the same builder the dashboard orb uses, so the
     // phone path and the orb path can never disagree on Lola's facts.
     const dynamic_variables = await buildTenantVariables(tenant, {

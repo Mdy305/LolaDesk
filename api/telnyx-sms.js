@@ -349,6 +349,7 @@ async function handleText(raw,res,noteEvent,signed=false){
     try{
       await logMessage({conversationId:conv.id,tenantId:row.id,role:'user',agent:'lola',content:text});
       await logMessage({conversationId:conv.id,tenantId:row.id,role:'assistant',agent:'lola',content:reply});
+      if(fromN){ try{ const { ingestExchange } = await import('./lib/agent-memory.js'); await ingestExchange(row.id, fromN, { user:text, assistant:reply }); }catch{} }
       await logUsage(row.id,`${channel}_received`,1);
       await logUsage(row.id,`${channel}_sent`,1);
     }catch{}
