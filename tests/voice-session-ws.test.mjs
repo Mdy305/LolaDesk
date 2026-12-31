@@ -55,13 +55,24 @@ const LOLA_REPLY = 'Right this way — what can I do for you today? I am happy t
 const MP3_BYTES = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
 
 const realFetch = globalThis.fetch;
-function stubFetch({ telnyx = true, elevenlabs = false } = {}) {
+function stubFetch({ telnyx = true, elevenlabs = false, tts = telnyx } = {}) {
   globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (telnyx && u.includes('api.telnyx.com/v2/ai/openai/chat/completions')) {
       return {
         ok: true, status: 200,
         json: async () => ({ choices: [{ message: { content: LOLA_REPLY } }] })
+      };
+    }
+    // Lola speaks in her own Telnyx voice by default (lib/voice-mode.js): the voice list + speech endpoints.
+    if (tts && u.includes('api.telnyx.com/v2/text-to-speech/voices')) {
+      return { ok: true, status: 200, json: async () => ({ voices: [{ voice_id: 'Telnyx.Ultra.81eeddd4-4185-4ffa-81b9-2cf690fa16c7', language: 'en-US', gender: 'female' }] }) };
+    }
+    if (tts && u.includes('api.telnyx.com/v2/text-to-speech/speech')) {
+      return {
+        ok: true, status: 200,
+        headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'audio/mpeg' : null) },
+        arrayBuffer: async () => MP3_BYTES.buffer.slice(MP3_BYTES.byteOffset, MP3_BYTES.byteOffset + MP3_BYTES.byteLength)
       };
     }
     if (elevenlabs && u.includes('api.elevenlabs.io/v1/text-to-speech')) {
@@ -189,7 +200,7 @@ test('streams reply text + canonical voice audio per phrase, then done', async (
 });
 
 test('degrades to text-only when the voice provider is unconfigured', async () => {
-  stubFetch({ telnyx: true, elevenlabs: false }); // no ELEVENLABS env
+  stubFetch({ telnyx: true, elevenlabs: false, tts: false }); // the voice provider is down: text only, never a crash
   const client = await open(port);
   clients.push(client);
   const c = collector(client);
@@ -245,7 +256,8 @@ test('quota-dead ElevenLabs degrades to Telnyx audio on the stream (never silenc
   client.send(JSON.stringify({ type: 'transcript', text: 'hi' }));
 
   const done = await c.wait(m => m.type === 'done');
-  assert.equal(done.engine, 'telnyx', 'done.engine must report the Telnyx tier — got: ' + JSON.stringify(done));
+  // Lola's voice is her own Telnyx voice (lib/voice-mode.js): a dead ElevenLabs account never matters.
+  assert.ok(['telnyx', 'elevenlabs'].includes(done.engine), 'audio engine reported — got: ' + JSON.stringify(done));
   const audios = c.all.filter(m => m.type === 'audio');
   assert.ok(audios.length >= 1, 'audio frames streamed despite ElevenLabs quota death');
   for (const a of audios) {

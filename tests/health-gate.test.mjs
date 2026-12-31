@@ -96,6 +96,9 @@ test('a hung DB probe cannot wedge calendar-health — JSON always answers', asy
   // Every read hangs forever (chainable select that never resolves).
   const realFrom = fake.from.bind(fake);
   fake.from = () => ({ select: () => new Promise(() => {}) });
+  // The gate's timeout timer is unref'd (it must not hold a serverless process open), and a probe that
+  // never settles holds nothing either — so keep the test's own loop alive while the gate's 80ms cap fires.
+  const keepAlive = setInterval(() => {}, 20);
   try {
     const t0 = Date.now();
     const result = await gate.calendarHealth({ timeoutMs: 80 });
@@ -103,7 +106,7 @@ test('a hung DB probe cannot wedge calendar-health — JSON always answers', asy
     assert.equal(result.ready, false);
     assert.ok(result.checks.length > 0, 'per-table rows present');
     assert.ok(result.checks.every((c) => String(c.error).includes('timed out')), 'timeout reported per table');
-  } finally { fake.from = realFrom; }
+  } finally { fake.from = realFrom; clearInterval(keepAlive); }
 });
 
 test('a thrown probe degrades to a failing row, never an empty body', async () => {
@@ -206,8 +209,9 @@ test('every send rides the owner with the bearer in the header, key never in the
     const ap = await sendAutopilotSms({ from: '+15550001111', to: '+15550002222', text: 'recovered', tenantId: 't1' });
     assert.equal(ap.sent, true);
     assert.equal(calls.length, 3);
-    for (const c of calls) {
-      assert.equal(c.url, 'https://api.telnyx.com/v2/messages');
+    for (const [i, c] of calls.entries()) {
+      // Telnyx's WhatsApp API has its own route; everything else is the plain messages route.
+      assert.equal(c.url, i === 1 ? 'https://api.telnyx.com/v2/messages/whatsapp' : 'https://api.telnyx.com/v2/messages');
       assert.equal(c.headers.Authorization, 'Bearer KEY01_TESTKEY_NOT_REAL');
       assert.equal(JSON.stringify(c.body).includes('KEY01'), false, 'key never in the body');
     }

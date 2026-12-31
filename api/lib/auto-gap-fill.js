@@ -51,6 +51,23 @@ async function slotIsFree(c, tenantId, s) {
   return clash.length === 0;
 }
 
+/** Phones (E.164) among `phones` that have sent this salon a text (SMS or WhatsApp) at least once. */
+export async function textedFirstPhones(c, tenantId, phones) {
+  const want = [...new Set((phones || []).map(e164).filter(Boolean))];
+  if (!want.length) return new Set();
+  const { data: cl } = await c.from('clients').select('id,phone').eq('tenant_id', tenantId).in('phone', want);
+  const idToPhone = new Map((cl || []).map((x) => [x.id, e164(x.phone)]));
+  if (!idToPhone.size) return new Set();
+  const { data: convs } = await c.from('conversations').select('id,client_id,channel').eq('tenant_id', tenantId).in('client_id', [...idToPhone.keys()]).limit(2000);
+  const textConvs = (convs || []).filter((v) => ['sms', 'text', 'whatsapp'].includes(String(v.channel || '').toLowerCase()));
+  if (!textConvs.length) return new Set();
+  const convClient = new Map(textConvs.map((v) => [v.id, v.client_id]));
+  const { data: msgs } = await c.from('messages').select('conversation_id').eq('tenant_id', tenantId).eq('role', 'user').in('conversation_id', [...convClient.keys()]).limit(5000);
+  const out = new Set();
+  for (const m of msgs || []) { const ph = idToPhone.get(convClient.get(m.conversation_id)); if (ph) out.add(ph); }
+  return out;
+}
+
 async function pickCandidates(c, tenant, s, { includeLapsed, now }) {
   const out = []; const seen = new Set();
   const add = (x) => { const p = e164(x.phone); if (!p || seen.has(p)) return; seen.add(p); out.push({ ...x, phone: p }); };
@@ -78,6 +95,10 @@ async function pickCandidates(c, tenant, s, { includeLapsed, now }) {
       });
     for (const x of pool) { if (out.length >= GAP.MAX_OFFERS) break; add({ source: 'lapsed', phone: x.phone, name: x.first_name || x.name, clientId: x.id }); }
   }
+  // Only people who have TEXTED THIS SALON FIRST (the carrier campaign's opt-in: "the client texts the
+  // salon's number first"). A web-form waitlist entry alone is not enough.
+  const first = await textedFirstPhones(c, tenant.id, out.map((x) => x.phone));
+  for (let i = out.length - 1; i >= 0; i--) if (!first.has(out[i].phone)) out.splice(i, 1);
   // never anyone who opted out
   const { data: oo } = out.length ? await c.from('clients').select('phone,opted_out').eq('tenant_id', tenant.id).in('phone', out.map((x) => x.phone)) : { data: [] };
   const blocked = new Set((oo || []).filter((x) => x.opted_out).map((x) => x.phone));

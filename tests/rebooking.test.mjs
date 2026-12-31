@@ -70,7 +70,9 @@ const DAY = 86400000;
 // Completed visit this morning; the target date (interval out) is a weekday
 // whose local 9:00 AM is guaranteed in the future at test-run time.
 const COMPLETED_AT = new Date(Date.now() - 3 * HOUR);
-const TARGET = new Date(COMPLETED_AT.getTime() + POLICY.interval_days * DAY);
+// A balayage is on its ~12-week cycle (lib/sales-brain.js rebookIntervalDays), not the salon's 6-week default.
+const SERVICE_CYCLE_DAYS = 84;
+const TARGET = new Date(COMPLETED_AT.getTime() + SERVICE_CYCLE_DAYS * DAY);
 const TARGET_KEY = TARGET.toISOString().slice(0, 10);
 const BOOKING = {
   id: 'bk-1', tenant_id: T1, client_id: CLIENT.id, service_id: SERVICE.id,
@@ -95,6 +97,12 @@ function fresh({ metadata } = {}){
   fake.seed('bookings', [BOOKING]);
   fake.seed('rebooking_offers', []);
   fake.seed('booking_history', []);
+}
+// The owner's signed-in session for /api/salon (auth.getUser → the owner, linked to the tenant).
+function signInOwner(){
+  fake.auth = fake.auth || {};
+  fake.auth.getUser = async () => ({ data: { user: { id: 'u-owner', email: 'owner@valet.test' } }, error: null });
+  fake.seed('tenant_users', [{ user_id: 'u-owner', tenant_id: T1, role: 'owner' }]);
 }
 function seedOffers(rows){ fake.seed('rebooking_offers', rows); }
 
@@ -211,10 +219,11 @@ function makeRes(){
 test('marking a booking completed via /api/salon fires exactly one offer', async () => {
   process.env.TELNYX_API_KEY = 'key123';
   fresh();
+  signInOwner();
   const v = stubSMS();
   try{
     const res = makeRes();
-    await salonHandler({ method: 'POST', headers: {}, query: { t: 'valet-suites' }, body: JSON.stringify({
+    await salonHandler({ method: 'POST', headers: { authorization: 'Bearer tok-owner' }, query: { t: 'valet-suites' }, body: JSON.stringify({
       resource: 'booking', action: 'update', id: BOOKING.id, status: 'completed'
     }) }, res);
     assert.equal(res.statusCode, 200);
@@ -229,22 +238,23 @@ test('marking a booking completed via /api/salon fires exactly one offer', async
 test('re-completing or rescheduling the same booking never re-offers', async () => {
   process.env.TELNYX_API_KEY = 'key123';
   fresh();
+  signInOwner();
   const v = stubSMS();
   try{
     const res = makeRes();
-    await salonHandler({ method: 'POST', headers: {}, query: { t: 'valet-suites' }, body: JSON.stringify({
+    await salonHandler({ method: 'POST', headers: { authorization: 'Bearer tok-owner' }, query: { t: 'valet-suites' }, body: JSON.stringify({
       resource: 'booking', action: 'update', id: BOOKING.id, status: 'completed'
     }) }, res);
     await new Promise(r => setImmediate(r));
     // A second completion write of the same visit (owner toggles, double-click).
     const res2 = makeRes();
-    await salonHandler({ method: 'POST', headers: {}, query: { t: 'valet-suites' }, body: JSON.stringify({
+    await salonHandler({ method: 'POST', headers: { authorization: 'Bearer tok-owner' }, query: { t: 'valet-suites' }, body: JSON.stringify({
       resource: 'booking', action: 'update', id: BOOKING.id, status: 'completed'
     }) }, res2);
     await new Promise(r => setImmediate(r));
     // A plain reschedule (no status) must not offer either.
     const res3 = makeRes();
-    await salonHandler({ method: 'POST', headers: {}, query: { t: 'valet-suites' }, body: JSON.stringify({
+    await salonHandler({ method: 'POST', headers: { authorization: 'Bearer tok-owner' }, query: { t: 'valet-suites' }, body: JSON.stringify({
       resource: 'booking', action: 'reschedule', id: BOOKING.id, starts_at: new Date(Date.now() + DAY).toISOString()
     }) }, res3);
     await new Promise(r => setImmediate(r));

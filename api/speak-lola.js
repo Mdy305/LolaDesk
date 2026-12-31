@@ -10,7 +10,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   try {
-    const text = String(req.query?.text || req.body?.text || '').slice(0, 600);
+    const text = String(req.query?.text || req.body?.text || '').trim().slice(0, 600);
     if (!text) return res.status(400).json({ ok: false, error: 'missing_text' });
     // Only VERIFIED signed-in owners may pick a different voice; everyone else hears Lola.
     const wantVoice = req.query?.voice_id || req.body?.voice_id;

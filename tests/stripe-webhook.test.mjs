@@ -105,7 +105,7 @@ function stubTelnyx({ failSearch = false } = {}){
 const TENANT = { id: 'tenant-1', slug: 'salon-a', name: 'Salon A', booking_url: null, stripe_customer_id: null, stripe_subscription_id: null, subscription_status: 'trial', plan: 'starter', provisioning_status: null };
 
 // ── tests ───────────────────────────────────────────────────────────
-test('checkout.session.completed auto-provisions a Telnyx number and activates the tenant', async () => {
+test('checkout.session.completed activates the tenant and never buys a number by itself', async () => {
   fake.reset();
   fake.seed('tenants', [{ ...TENANT }]);
   const calls = stubTelnyx();
@@ -117,35 +117,30 @@ test('checkout.session.completed auto-provisions a Telnyx number and activates t
   })), res);
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body, { received: true });
+  assert.equal(res.body.received, true);
 
   const tenant = fake.all('tenants')[0];
-  assert.equal(tenant.phone_number, '+13055550100');
   assert.equal(tenant.stripe_customer_id, 'cus_1');
   assert.equal(tenant.stripe_subscription_id, 'sub_1');
   assert.equal(tenant.subscription_status, 'active');
   assert.equal(tenant.plan, 'pro');
-  assert.equal(tenant.provisioning_status, 'active');
-  assert.equal(tenant.telnyx_phone_id, 'pn-1');
-
-  // routing table kept in sync so inbound calls resolve immediately
-  const route = fake.all('tenant_numbers').find(r => r.phone_number === '+13055550100');
-  assert.ok(route, 'tenant_numbers routing row should exist');
-  assert.equal(route.tenant_id, 'tenant-1');
+  // Numbers come from the owned pool / the number picker (api/provision-number.js), never a surprise paid order here.
+  assert.equal(calls.orders, 0, 'a payment must not spend money on a phone number');
+  assert.ok(!tenant.phone_number, 'no number is attached by the webhook');
 
   // idempotency log recorded
   assert.ok(fake.all('billing_events').some(b => b.stripe_event_id === 'evt-1'));
 
-  // replaying the same event is a no-op (no second number order)
+  // replaying the same event is a no-op
   const res2 = makeRes();
   await handler(makeReq(event('evt-1', 'checkout.session.completed', {
     metadata: { tenant_id: 'tenant-1' }, customer: 'cus_1', subscription: 'sub_1'
   })), res2);
   assert.equal(res2.body.duplicate, true);
-  assert.equal(calls.orders, 1);
+  assert.equal(calls.orders, 0);
 });
 
-test('Telnyx failure falls back to provisioning_pending without losing the payment status', async () => {
+test('a Telnyx outage never touches the payment: the salon is still activated', async () => {
   fake.reset();
   fake.seed('tenants', [{ ...TENANT }]);
   stubTelnyx({ failSearch: true });
@@ -158,8 +153,6 @@ test('Telnyx failure falls back to provisioning_pending without losing the payme
   assert.equal(res.statusCode, 200);
   const tenant = fake.all('tenants')[0];
   assert.equal(tenant.subscription_status, 'active');        // paid — never punish the customer
-  assert.equal(tenant.provisioning_status, 'provisioning_pending');
-  assert.ok(tenant.provisioning_error);
 });
 
 test('no STRIPE_WEBHOOK_SECRET -> fail closed: forged checkout can never activate a tenant', async () => {
@@ -183,7 +176,7 @@ test('no STRIPE_WEBHOOK_SECRET -> fail closed: forged checkout can never activat
     const res = makeRes();
     await handler(rawReq, res);
     assert.equal(res.statusCode, 503);
-    assert.match(res.body.error, /not configured/i);
+    assert.match(res.body.error, /not.configured/i);
 
     const tenant = fake.all('tenants')[0];
     assert.equal(tenant.subscription_status, 'trial');          // NOT activated
@@ -205,7 +198,7 @@ test('invalid signature is rejected with 400', async () => {
   const res = makeRes();
   await handler(req, res);
   assert.equal(res.statusCode, 400);
-  assert.equal(res.body.error, 'Invalid signature');
+  assert.equal(res.body.error, 'invalid_signature_or_secret_missing');
 });
 
 test('subscription lifecycle: deleted -> canceled, payment_failed -> past_due', async () => {

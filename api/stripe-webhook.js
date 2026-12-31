@@ -411,6 +411,11 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   const c = db();
   if (!c) return res.status(503).json({ ok: false, error: 'database_not_configured' });
+  // No signing secret deployed: fail closed (never trust an unsigned event) but say so with a 5xx —
+  // Stripe retries those, so genuine payments are not lost once the secret is added.
+  if (![process.env.STRIPE_WEBHOOK_SECRET, process.env.STRIPE_CONNECT_WEBHOOK_SECRET].some(Boolean)) {
+    return res.status(503).json({ ok: false, error: 'stripe_webhook_secret_not_configured — set STRIPE_WEBHOOK_SECRET' });
+  }
   const raw = await readRawBody(req);
   const event = verifyEvent(raw, req.headers['stripe-signature']);
   if (!event) return res.status(400).json({ ok: false, error: 'invalid_signature_or_secret_missing' });

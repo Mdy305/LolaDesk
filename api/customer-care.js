@@ -104,6 +104,8 @@ export default async function handler(req, res) {
     return res.json(r);
   } catch (e) {
     console.error('[CUSTOMER-CARE]', String(e?.message || e).slice(0, 200));
+    // A number the admin typed that isn't theirs / belongs to a salon is their input to fix, not a server fault.
+    if (/isn.t in your Telnyx account|belongs to a salon|Every number in your Telnyx account/.test(String(e?.message || ''))) return res.status(400).json({ ok: false, error: String(e.message).slice(0, 240) });
     return res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 240) });
   }
 }

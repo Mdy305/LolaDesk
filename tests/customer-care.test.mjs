@@ -51,10 +51,15 @@ function telnyxStub(){
     const u = String(url);
     const method = String(init?.method || 'GET').toUpperCase();
     state.calls.push(method + ' ' + u);
-    const json = (data) => ({ ok: true, status: 200, json: async () => data });
+    const json = (data) => ({ ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) });
 
     if(u.includes('/ai/assistants') && method === 'GET'){
       return json({ data: state.assistants });
+    }
+    // Telnyx updates an assistant with POST /ai/assistants/{id} — that is NOT a create.
+    const upd = u.match(/\/ai\/assistants\/([^/?]+)/);
+    if(upd && (method === 'POST' || method === 'PATCH')){
+      return json({ data: state.assistants.find(a => a.id === upd[1]) || { id: upd[1] } });
     }
     if(u.includes('/ai/assistants') && method === 'POST'){
       const created = { id: 'asst-care-' + (++state.created), name: 'LolaDesk Customer Care', telephony_settings: { default_texml_app_id: 'texml-1' } };
@@ -120,10 +125,10 @@ test('POST provisions: creates the care assistant, attaches an owned number, per
   assert.equal(out.code, 200);
   assert.equal(out.body.ok, true);
   assert.equal(out.body.created_assistant, true);
-  assert.equal(out.body.assistant.id, 'asst-care-1');
+  assert.equal(out.body.assistant_id, 'asst-care-1');
   assert.equal(out.body.number, '+18605799845');
   assert.equal(out.body.texml_app_id, 'texml-1');
-  assert.equal(out.body.attached.voice, true);
+  assert.equal(out.body.wired.voice, true);
   // Persisted for idempotency across redeploys.
   const row = fake.all('platform_settings').find(r => r.key === 'customer_care');
   assert.ok(row, 'pair must be persisted');
@@ -148,5 +153,5 @@ test('POST refuses a number that is not owned by the account', async () => {
   const [res, out] = makeRes();
   await handler({ method: 'POST', headers: ADMIN, body: JSON.stringify({ phone_number: '+19999999999' }) }, res);
   assert.equal(out.code, 400);
-  assert.match(out.body.error, /not an owned/i);
+  assert.match(out.body.error, /isn.t in your Telnyx account/i);
 });

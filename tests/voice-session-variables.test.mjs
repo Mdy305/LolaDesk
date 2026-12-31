@@ -40,6 +40,8 @@ process.env.SUPABASE_SERVICE_KEY = 'fake-service-key';
 process.env.TELNYX_API_KEY = 'test-telnyx-key';
 process.env.TELNYX_ASSISTANT_ID = 'assistant-test';
 process.env.TELNYX_PUBLIC_KEY = 'test-public-key';
+process.env.LOLA_VOICE_RELAY_URL = 'wss://relay.test/voice';   // the live relay is hosted + signed in production
+process.env.LOLA_VOICE_SECRET = 'test-voice-secret';
 
 fake.auth.users.set('tok-owner', { id: 'u1', email: 'owner@x.com' });
 fake.seed('tenants', [

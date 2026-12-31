@@ -213,13 +213,13 @@ test('cancelling the same booking again is rejected', async () => {
   assert.equal(out.body.error, 'not_cancellable');
 });
 
-test('unknown tenant resolves to the demo tenant only — never real data', async () => {
+test('unknown tenant is a clean 404 — never real data', async () => {
   const req = getReq({ action: 'catalog', tenant: 'does-not-exist' });
   const [res, out] = makeRes();
   await handler(req, res);
-  assert.equal(out.code, 200);
-  // The demo fallback is a fixed synthetic tenant; an unknown slug must not
-  // surface any REAL tenant's catalog.
+  // An unknown slug is refused outright (it used to fall back to a demo tenant) and
+  // must never surface any REAL tenant's catalog.
+  assert.equal(out.code, 404);
   const names = (out.body.services || []).map(s => s.name);
   assert.ok(!names.includes('Haircut'), 'unknown slug must not leak the real tenant\'s catalog');
 });

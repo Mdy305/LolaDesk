@@ -124,3 +124,16 @@ test('Manual switch: the website chat tells the visitor a person will reply, and
     assert.ok(!/someone from the salon will reply/i.test(third.json.reply), 'Lola is back');
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('GET config records widget_load once per day — the "installed on your site" signal', async () => {
+  fake.reset();
+  fake.seed('tenants', [{ id: 't6', slug: 'salon-f', name: 'Salon F', booking_url: null }]);
+  fake.seed('usage_events', []);
+  const key = widgetKeyFor('salon-f');
+  const open = () => call({ method: 'GET', url: `/api/widget-chat?slug=salon-f&key=${key}`, headers: { origin: 'https://www.mmasalon.com' }, body: {} });
+  assert.equal((await open()).status, 200);
+  assert.equal((await open()).status, 200);
+  const rows = fake.all('usage_events').filter(e => e.kind === 'widget_load');
+  assert.equal(rows.length, 1, 'one row per salon per day');
+  assert.equal(rows[0].metadata.host, 'www.mmasalon.com');
+});

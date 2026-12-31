@@ -84,6 +84,8 @@ function stubVendors(){
   const sms = [];
   const stripe = { links: 0, refunds: [] };
   const realFetch = globalThis.fetch;
+  const realKey = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = realKey || 'sk_test_dep';   // the sweep refunds through Stripe
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url);
     if (u.includes('/v2/messages')){
@@ -101,7 +103,7 @@ function stubVendors(){
     }
     return realFetch(url, opts);
   };
-  return { sms, stripe, restore: () => { globalThis.fetch = realFetch; } };
+  return { sms, stripe, restore: () => { globalThis.fetch = realFetch; if(realKey === undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY = realKey; } };
 }
 
 const HOUR = 3600000;

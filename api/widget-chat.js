@@ -129,6 +129,20 @@ export default async function handler(req, res){
       const line = salonRef(tenant.id) || String(tenant.phone_number || '').trim();
       if(a?.id && line) voice = { agent_id: a.id, line, widget: '0.36.0' };
     }catch{}
+    // The chat widget booting on a page IS the "installed on your site" signal (embed-status / Three lights read
+    // usage_events 'widget_load'). Once per salon per UTC day, host from the page that loaded it; never blocks.
+    try{
+      const c = __db();
+      if(c){
+        const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+        const { data: seen } = await c.from('usage_events').select('id').eq('tenant_id', tenant.id).eq('kind', 'widget_load').gte('created_at', day.toISOString()).limit(1);
+        if(!(seen && seen.length)){
+          const page = String(req.headers?.origin || req.headers?.referer || '').slice(0, 300);
+          let host = ''; try{ host = new URL(page).host; }catch(_){}
+          await c.from('usage_events').insert({ tenant_id: tenant.id, kind: 'widget_load', units: 1, metadata: { origin: page, host, source: 'chat_widget' }, created_at: new Date().toISOString() });
+        }
+      }
+    }catch(_){}
     return res.status(200).json({ ok:true, name: tenant.name, voice,
       greeting: `Hi! I'm Lola, ${tenant.name}'s assistant 💗 Ask me anything — or let's get you booked in.`,
       booking_url: bookingUrlFor(tenant) });
