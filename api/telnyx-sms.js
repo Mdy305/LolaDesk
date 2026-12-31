@@ -254,6 +254,8 @@ async function handleText(raw,res,noteEvent,signed=false){
   let client=null,conv=null,hist=[{role:'user',content:text}],clientProfile=null;
   try{
     if(fromN) client=await upsertClient(row.id,{phone:fromN,whatsappEnabled:isWhatsApp});
+    // First contact: Telnyx Number Lookup (once per client) so Lola can greet a new texter by name.
+    if(client && !isWhatsApp){ try{ const { enrichNewClient } = await import('./lib/number-lookup.js'); await enrichNewClient(row.id, fromN, client); }catch{} }
     conv=await getOrStartConversation(row.id,{clientId:client?.id,channel,agent:'lola'});
     if(conv?.id){ const p=await getConversationHistory(conv.id,10); hist=[...p,{role:'user',content:text}]; }
     if(fromN){
