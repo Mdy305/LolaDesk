@@ -9,55 +9,156 @@
 <meta name="robots" content="noindex,nofollow">
 <style>
 :root{
-  --bg:#0b0c08;--bg2:#121409;--surface:#171a0e;--border:rgba(255,255,255,.09);
-  --text:#f5f6f0;--muted:#9aa38a;--volt:#f2f2f4;--volt2:#f5f5f7;--ink:#10140a;
+  --bg:#0b0c08;--bg2:#121409;--surface:#171a0e;--border:rgba(255,255,255,.09);--line:rgba(255,255,255,.07);
+  --text:#f5f6f0;--muted:#9aa38a;--volt:#f2f2f4;--volt2:#f5f5f7;--ink:#10140a;--good:#8affc4;--bad:#ffb3aa;
   --ff:-apple-system,BlinkMacSystemFont,'SF Pro Display','SF Pro Text','Helvetica Neue',Helvetica,Arial,sans-serif;
-  --spring:cubic-bezier(.22,1,.36,1);
+  --spring:cubic-bezier(.22,1,.36,1);--rail:220px;
 }
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:var(--bg);color:var(--text);font-family:var(--ff);min-height:100vh;
-     padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-.wrap{max-width:1080px;margin:0 auto;padding:44px 24px 90px;animation:in .5s var(--spring) both}
-@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-header{display:flex;align-items:center;gap:14px;margin-bottom:34px}
-.orb{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 32% 30%,#e6ff85,#ccff00 55%,#3a5a00);box-shadow:0 6px 26px rgba(204,255,0,.35)}
-h1{font-size:24px;letter-spacing:-.02em;font-weight:700}
-h1 small{color:var(--muted);font-weight:500;font-size:13px;display:block;letter-spacing:0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:30px}
-.kpi{background:var(--surface);border:0.5px solid var(--border);border-radius:16px;padding:18px;transition:transform .3s var(--spring)}
-.kpi:hover{transform:translateY(-1px)}
-.kpi b{display:block;font-size:26px;letter-spacing:-.02em;color:var(--volt)}
-.kpi span{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+html{color-scheme:dark;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--ff);font-size:14px;line-height:1.5;min-height:100vh;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--volt);outline-offset:3px;border-radius:10px}
+
+/* shell */
+.app{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;padding:30px 14px 24px;display:flex;flex-direction:column;border-right:.5px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px;padding:0 12px 30px}
+.brand b{font-size:16px;font-weight:650;letter-spacing:-.02em}
+.orb{width:30px;height:30px;flex:none;border-radius:50%;background:radial-gradient(circle at 32% 30%,#e6ff85,#ccff00 55%,#3a5a00);box-shadow:0 4px 20px rgba(204,255,0,.3)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;color:var(--muted);text-decoration:none;font-weight:500;transition:color .2s var(--spring),background .2s var(--spring)}
+.nav a:hover{color:var(--text)}
+.nav a.on{color:var(--text);background:rgba(255,255,255,.07)}
+.nav svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rail .out{margin-top:auto;padding:10px 12px;color:var(--muted);text-decoration:none;font-size:13px;border-radius:12px}
+.rail .out:hover{color:var(--text)}
+.top{display:none}
+main{min-width:0;width:100%;max-width:1120px;padding:46px clamp(20px,4vw,56px) 96px}
+
+/* views: one job per screen */
+.view[hidden]{display:none}
+.view:not([hidden]){animation:view .34s var(--spring) both}
+@keyframes view{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.vh{margin-bottom:30px}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.vh h1{font-size:32px;line-height:1.1;font-weight:650;letter-spacing:-.035em}
+.vh p{margin-top:8px;color:var(--muted);font-size:15px}
+
+/* connect hero: the one memorable thing */
+.hero{border:.5px solid var(--border);border-radius:24px;padding:clamp(26px,4vw,44px);background:var(--bg2);max-width:760px}
+.hero .orb{width:56px;height:56px;margin-bottom:24px;box-shadow:0 10px 40px rgba(204,255,0,.28)}
+.hero h2{font-size:clamp(26px,4vw,36px);line-height:1.08;font-weight:650;letter-spacing:-.035em}
+.hero p{margin-top:12px;color:var(--muted);font-size:15px;max-width:48ch}
+.cta{margin-top:28px;background:var(--volt);color:var(--ink);border:0;border-radius:999px;padding:15px 30px;font:600 15px var(--ff);cursor:pointer;transition:transform .25s var(--spring),background .25s var(--spring);min-width:210px}
+.cta:hover{background:#fff}
+.cta:active{transform:scale(.97)}
+.cta.done{background:var(--good)}
+.cta:disabled{opacity:.7;cursor:progress}
+.hero .hint{margin-top:16px;font-size:13px;min-height:20px}
+
+/* sections */
+.sec-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:56px 0 6px}
+.hero + .sec-head,.vh + .sec-head{margin-top:44px}
+.sec-head h2{font-size:20px;font-weight:650;letter-spacing:-.025em;margin-right:auto}
+.lede{max-width:66ch;margin:4px 0 18px;color:var(--muted);font-size:13px}
+.lede code{font-size:12px}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:26px}
+.kpi{background:var(--surface);border:.5px solid var(--border);border-radius:16px;padding:18px}
+.kpi b{display:block;font-size:26px;font-weight:650;letter-spacing:-.025em;color:var(--volt)}
+.kpi span{font-size:12.5px;color:var(--muted)}
 .bar{display:flex;gap:10px;margin-bottom:14px}
-input[type=search]{flex:1;background:var(--surface);border:0.5px solid var(--border);border-radius:12px;color:var(--text);padding:11px 14px;font-size:14px;font-family:var(--ff);outline:none}
+input[type=search]{flex:1;min-width:0;background:var(--surface);border:.5px solid var(--border);border-radius:999px;color:var(--text);padding:12px 18px;font-size:14px;font-family:var(--ff);outline:none;transition:border-color .2s,box-shadow .2s}
 input[type=search]:focus{border-color:var(--volt);box-shadow:0 0 0 3px rgba(242,242,244,.14)}
-.btn{background:var(--surface);border:0.5px solid var(--border);border-radius:12px;color:var(--text);padding:11px 16px;font-size:13px;cursor:pointer;font-family:var(--ff);transition:all .25s var(--spring)}
+.btn{background:var(--surface);border:.5px solid var(--border);border-radius:999px;color:var(--text);padding:10px 16px;min-height:38px;font-size:13px;cursor:pointer;font-family:var(--ff);transition:background .2s var(--spring),transform .2s var(--spring)}
+.btn:hover{background:#1f2314}
 .btn:active{transform:scale(.97)}
-table{width:100%;border-collapse:collapse;background:var(--bg2);border:0.5px solid var(--border);border-radius:16px;overflow:hidden}
-th{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);text-align:left;padding:12px 14px;border-bottom:0.5px solid var(--border)}
-td{padding:12px 14px;font-size:13.5px;border-bottom:0.5px solid var(--border);vertical-align:middle}
+.btn:disabled{opacity:.6;cursor:progress}
+table{width:100%;border-collapse:collapse;background:var(--bg2);border:.5px solid var(--border);border-radius:16px;overflow:hidden}
+th{font-size:12.5px;font-weight:500;color:var(--muted);text-align:left;padding:12px 14px;border-bottom:.5px solid var(--border);white-space:nowrap}
+td{padding:12px 14px;font-size:13.5px;border-bottom:.5px solid var(--border);vertical-align:middle}
 tr:last-child td{border-bottom:none}
-tr{transition:background .18s}
+tbody tr{transition:background .18s}
 tbody tr:hover{background:rgba(255,255,255,.025)}
-.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}
 .pill.trial{background:rgba(242,242,244,.12);color:var(--volt2)}
-.pill.active{background:rgba(94,255,168,.14);color:#8affc4}
-.pill.suspended{background:rgba(255,120,120,.13);color:#ffb3aa}
-.act{background:none;border:0.5px solid var(--border);border-radius:10px;color:var(--muted);padding:6px 12px;font-size:12px;cursor:pointer;font-family:var(--ff)}
+.pill.active{background:rgba(94,255,168,.14);color:var(--good)}
+.pill.suspended{background:rgba(255,120,120,.13);color:var(--bad)}
+.act{background:none;border:.5px solid var(--border);border-radius:999px;color:var(--muted);padding:6px 13px;font-size:12px;cursor:pointer;font-family:var(--ff);transition:color .2s,border-color .2s}
 .act:hover{color:var(--volt);border-color:rgba(242,242,244,.4)}
-.state{padding:60px 20px;text-align:center;color:var(--muted)}
-.muted{color:var(--muted);font-size:12px}
-@media (max-width:700px){ .hide-m{display:none} td,th{padding:10px 8px} }
-@media (prefers-reduced-motion: reduce){ .wrap,.kpi,.btn{animation:none;transition:none} }
+.state{padding:48px 20px;text-align:center;color:var(--muted)}
+.muted{color:var(--muted);font-size:12.5px}
+.panel{background:var(--bg2);border:.5px solid var(--border);border-radius:18px;padding:20px}
+.panel h3{font-size:15px;font-weight:650;letter-spacing:-.015em;margin-bottom:4px}
+.panel .muted{margin-bottom:14px}
+.forms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin-top:6px}
+#tableWrap,#syncWrap,#embedWrap,#agentsWrap,#lolaWrap,#apWrap,#telecomState,#channelsState,#complianceState{overflow-x:auto}
+
+@media (max-width:860px){
+  .app{display:block}
+  .top{display:flex;align-items:center;gap:12px;padding:calc(16px + env(safe-area-inset-top)) 20px 0}
+  .top b{font-size:16px;font-weight:650;letter-spacing:-.02em}
+  .top a{margin-left:auto;color:var(--muted);text-decoration:none;font-size:13px}
+  .rail{position:fixed;inset:auto 0 0 0;height:auto;z-index:20;padding:6px 8px calc(6px + env(safe-area-inset-bottom));flex-direction:row;border-right:0;border-top:.5px solid var(--line);background:rgba(11,12,8,.86);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+  .rail .brand,.rail .out{display:none}
+  .nav{flex-direction:row;width:100%;justify-content:space-around}
+  .nav a{flex-direction:column;gap:3px;padding:8px 12px;font-size:11px;min-width:64px;justify-content:center}
+  main{padding:26px 20px calc(110px + env(safe-area-inset-bottom))}
+  .vh h1{font-size:28px}
+  .hide-m{display:none}
+  td,th{padding:10px 8px}
+  .cta{width:100%}
+  .sec-head{margin-top:44px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="orb"></div>
-    <h1>Command<small>LolaDesk platform — every salon, one screen</small></h1>
-    <a href="/console" class="btn" style="margin-left:auto;text-decoration:none" title="Subscriptions, support tickets and help — running the business">Console →</a>
-  </header>
+
+<div class="app">
+  <aside class="rail" aria-label="Sections">
+    <div class="brand"><div class="orb" aria-hidden="true"></div><b>Command</b></div>
+    <nav class="nav"><a href="#connect" data-nav="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M8.5 11.5l-2 2a3.5 3.5 0 005 5l2-2M15.5 12.5l2-2a3.5 3.5 0 00-5-5l-2 2"/></svg>Connect</a><a href="#salons" data-nav="salons"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10M4 10v9h16v-9M4 10h16M9 19v-5h6v5"/></svg>Salons</a><a href="#lola" data-nav="lola"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h1.5l1.5-3 2 6 1.5-3H16"/></svg>Lola</a><a href="#lines" data-nav="lines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a1 1 0 01-1 1A15 15 0 014 5a1 1 0 011-1z"/></svg>Lines</a></nav>
+    <a class="out" href="/console" title="Subscriptions, support tickets and help">Console</a>
+  </aside>
+  <div class="top"><div class="orb" aria-hidden="true"></div><b>Command</b><a href="/console">Console</a></div>
+  <main>
+
+  <section class="view" id="v-connect">
+    <header class="vh sr"><h1>Connect</h1></header>
+    <section class="hero" aria-labelledby="heroT">
+      <div class="orb" aria-hidden="true"></div>
+      <h2 id="heroT">Connect Lola to Telnyx</h2>
+      <p>One link gives Lola's booking tools to any Telnyx assistant. Copy it, then paste it into Tools, MCP Servers, URL in Telnyx.</p>
+      <button class="cta" id="mcpUrlBtn" type="button" onclick="copyMcpUrl(this)">Copy connection link</button>
+      <p class="hint muted" id="mcpHint" aria-live="polite">Keep it private. It signs Lola's requests.</p>
+    </section>
+<div class="sec-head">
+    <h2>Live routing</h2>
+    <span id="lolaLive" class="pill trial">—</span>
+    <button class="btn" onclick="loadLolaHealth()">Refresh</button>
+    <button class="btn" id="syncNowBtn" onclick="syncConnections()">Sync now</button>
+  </div>
+  <p class="muted lede">The brain's vitals, live from Telnyx — is the agent attached, are numbers wired to the right voice connection, and are calls flowing through her right now. Auto-refreshes every 15s.</p>
+  <div id="syncNowResult" class="muted" style="margin:0 0 10px;font-size:12.5px"></div>
+  <div class="grid" id="lolaKpis"></div>
+  <div id="lolaWrap"><div class="state">Load to watch Lola's routing in real time.</div></div>
+
+  <div class="sec-head">
+    <h2>Telnyx AI Assistants</h2>
+    <button class="btn" onclick="loadAgents()">Refresh</button>
+    <button class="btn" onclick="provisionLola(this)">Provision Lola</button>
+  </div>
+  <p class="muted lede">The singular Lola agent that every salon's calls route through — one brain, like Siri. List the account's assistants or (re)provision Lola.</p>
+  <div id="agentsWrap"><div class="state">Load to see the account's AI assistants.</div></div>
+  <div id="agentsResult"></div>
+
+  
+  </section>
+
+  <section class="view" id="v-salons" hidden>
+    <header class="vh"><h1>Salons</h1><p>Every salon, one screen.</p></header>
 
   <div class="grid" id="kpis"></div>
 
@@ -68,62 +169,45 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
 
   <div id="tableWrap"><div class="state">Loading…</div></div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Booking Sync Health</h2>
+  <div class="sec-head">
+    <h2>Widget Adoption</h2>
+    <button class="btn" onclick="loadEmbed()">Refresh</button>
+  </div>
+  <p class="muted lede">Widget loads per salon from <code>usage_events</code> (30 days). <b>Embedded</b> = the widget is running on a foreign site — a real install. <b>First-party</b> = loladesk.com <code>/book</code> pages. <b>Snippet copies</b> = how often the embed code was copied from settings or onboarding.</p>
+  <div class="grid" id="embedKpis" style="display:none"></div>
+  <div id="embedWrap"><div class="state">Load to see which salons actually put the widget online.</div></div>
+
+  <div class="sec-head">
+    <h2>Booking Sync Health</h2>
     <button class="btn" onclick="loadSync()">Refresh</button>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Last sync per salon from <code>booking_sync_log</code> — provider errors, cache size, and staleness.</p>
+  <p class="muted lede">Last sync per salon from <code>booking_sync_log</code> — provider errors, cache size, and staleness.</p>
   <div class="grid" id="syncKpis" style="display:none"></div>
   <div id="syncWrap"><div class="state">Load to check every salon's sync engine.</div></div>
   <div id="syncResult"></div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Widget Adoption</h2>
-    <button class="btn" onclick="loadEmbed()">Refresh</button>
-  </div>
-  <p class="muted" style="margin:6px 0 16px">Widget loads per salon from <code>usage_events</code> (30 days). <b>Embedded</b> = the widget is running on a foreign site — a real install. <b>First-party</b> = loladesk.com <code>/book</code> pages. <b>Snippet copies</b> = how often the embed code was copied from settings or onboarding.</p>
-  <div class="grid" id="embedKpis" style="display:none"></div>
-  <div id="embedWrap"><div class="state">Load to see which salons actually put the widget online.</div></div>
+  
+  </section>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Telnyx AI Assistants</h2>
-    <button class="btn" onclick="loadAgents()">Refresh</button>
-    <button class="btn" onclick="provisionLola(this)">Provision Lola</button>
-  </div>
-  <p class="muted" style="margin:6px 0 16px">The singular Lola agent that every salon's calls route through — one brain, like Siri. List the account's assistants or (re)provision Lola.</p>
-  <div id="agentsWrap"><div class="state">Load to see the account's AI assistants.</div></div>
-  <div id="agentsResult"></div>
-
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Lola · Live Routing</h2>
-    <span id="lolaLive" class="pill trial">—</span>
-    <button class="btn" onclick="loadLolaHealth()">Refresh</button>
-    <button class="btn" id="syncNowBtn" onclick="syncConnections()">Sync now</button>
-  </div>
-  <p class="muted" style="margin:6px 0 16px">The brain's vitals, live from Telnyx — is the agent attached, are numbers wired to the right voice connection, and are calls flowing through her right now. Auto-refreshes every 15s.</p>
-  <div id="syncNowResult" class="muted" style="margin:0 0 10px;font-size:12.5px"></div>
-  <div class="grid" id="lolaKpis"></div>
-  <div style="margin-top:10px"><button class="btn" id="mcpUrlBtn" type="button" onclick="copyMcpUrl(this)">Copy MCP URL</button> <span class="muted">for Telnyx → Tools → MCP Servers (HTTP)</span></div>
-  <div id="lolaWrap"><div class="state">Load to watch Lola's routing in real time.</div></div>
-
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 style="font-size:15px;letter-spacing:-.01em">LolaDesk support line</h2>
+  <section class="view" id="v-lola" hidden>
+    <header class="vh"><h1>Lola</h1><p>Her support line, test calls and autopilot.</p></header><div class="sec-head">
+    <h2>LolaDesk support line</h2>
     <span id="careLive" class="pill trial">—</span>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Lola answers LolaDesk’s own phone and texts — questions about the app, plans, texting rules and fixes. Anything she can’t solve is emailed to you as a support request. Shown on loladesk.com/support. Uses a free number in your Telnyx account, or buys one.</p>
-  <div style="background:var(--bg2);border:0.5px solid var(--border);border-radius:16px;padding:18px;max-width:560px">
+  <p class="muted lede">Lola answers LolaDesk’s own phone and texts — questions about the app, plans, texting rules and fixes. Anything she can’t solve is emailed to you as a support request. Shown on loladesk.com/support. Uses a free number in your Telnyx account, or buys one.</p>
+  <div class="panel" style="max-width:560px">
     <div id="careState" class="muted" style="font-size:13px;margin-bottom:12px">Loading…</div>
     <div class="fld"><label>Area code for a new number (optional)</label><input id="careArea" placeholder="305" maxlength="3" inputmode="numeric"/></div>
     <button class="btn" style="width:100%" id="careBtn" onclick="setupCare(this)">Set up the line</button>
     <div id="careResult" style="margin-top:12px;font-size:12.5px"></div>
   </div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Live Test Call</h2>
+  <div class="sec-head">
+    <h2>Live Test Call</h2>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Ring any number through Lola's real voice line — a genuine Telnyx call placed with the server-side key, no local secrets. If it's a tenant number, she answers and the call shows up in Live Routing.</p>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
-    <div style="background:var(--bg2);border:0.5px solid var(--border);border-radius:16px;padding:18px">
+  <p class="muted lede">Ring any number through Lola's real voice line — a genuine Telnyx call placed with the server-side key, no local secrets. If it's a tenant number, she answers and the call shows up in Live Routing.</p>
+  <div class="forms">
+    <div class="panel">
       <div class="fld"><label>Number to call (E.164)</label><input id="tcTo" placeholder="+19294568227"/></div>
       <div class="fld"><label>From (optional — auto-picks an owned number)</label><input id="tcFrom" placeholder="+13055550100"/></div>
       <button class="btn" style="width:100%" onclick="testCall()">Place test call</button>
@@ -131,44 +215,48 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
     </div>
   </div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Lola Autopilot</h2>
+  <div class="sec-head">
+    <h2>Lola Autopilot</h2>
     <span id="apLive" class="pill trial">—</span>
     <button class="btn" onclick="loadAutopilot()">Refresh</button>
     <button class="btn" id="apRunBtn" onclick="runAutopilot(this)">Run now</button>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Four autonomous agents keep the platform running itself — routing heals against Telnyx, missed callers get a follow-up text, cancelled clients are invited to rebook, and broken booking syncs re-run themselves. Runs hourly; every run is recorded in the ledger.</p>
+  <p class="muted lede">Four autonomous agents keep the platform running itself — routing heals against Telnyx, missed callers get a follow-up text, cancelled clients are invited to rebook, and broken booking syncs re-run themselves. Runs hourly; every run is recorded in the ledger.</p>
   <div id="apWrap"><div class="state">Load to see what Lola's agents did.</div></div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Salon lines · forwarding · ports · 10DLC · costs</h2>
+  
+  </section>
+
+  <section class="view" id="v-lines" hidden>
+    <header class="vh"><h1>Lines and texting</h1><p>Numbers, channels and business texting.</p></header><div class="sec-head">
+    <h2>Salon lines</h2>
     <button class="btn" onclick="loadTelecom(false)">Refresh</button>
     <button class="btn" onclick="loadTelecom(true)">Check against Telnyx</button>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Every salon's numbers (with Telnyx drift), forwarding, number moves (port orders, FOC dates, carrier exceptions), business-texting registration (brand / campaign / number assignment) and what LolaDesk paid this month. Salons never see any of this — they just talk to Lola.</p>
+  <p class="muted lede">Every salon's numbers (with Telnyx drift), forwarding, number moves (port orders, FOC dates, carrier exceptions), business-texting registration (brand / campaign / number assignment) and what LolaDesk paid this month. Salons never see any of this — they just talk to Lola.</p>
   <div id="telecomState"><div class="state">Load to see every salon's line and texting status.</div></div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 style="font-size:15px;letter-spacing:-.01em">Channels · Instagram · Messenger · WhatsApp</h2>
+  <div class="sec-head">
+    <h2>Channels</h2>
     <button class="btn" onclick="loadChannels()">Refresh</button>
     <button class="btn" onclick="channelAction('sync_whatsapp',this)">Sync WhatsApp</button>
     <button class="btn" onclick="channelAction('sync_templates',this)">Sync templates</button>
     <button class="btn" onclick="channelAction('check_messenger',this)">Check Messenger pages</button>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Every salon's Meta pages and tokens, WhatsApp numbers on a WhatsApp Business Account, template approvals, pending WhatsApp requests (with the exact Telnyx portal step) and last errors.</p>
+  <p class="muted lede">Every salon's Meta pages and tokens, WhatsApp numbers on a WhatsApp Business Account, template approvals, pending WhatsApp requests (with the exact Telnyx portal step) and last errors.</p>
   <div id="channelsState"><div class="state">Load to see every salon's channels.</div></div>
 
-  <div style="margin-top:34px;display:flex;align-items:center;gap:12px">
-    <h2 style="font-size:15px;letter-spacing:-.01em">10DLC Onboarding</h2>
+  <div class="sec-head">
+    <h2>10DLC Onboarding</h2>
     <button class="btn" onclick="loadCompliance()">Refresh</button>
   </div>
-  <p class="muted" style="margin:6px 0 16px">Register your business brand and messaging campaign with TCR without leaving the Command screen. Brands gate A2P throughput; campaigns gate what Lola may text.</p>
+  <p class="muted lede">Register your business brand and messaging campaign with TCR without leaving the Command screen. Brands gate A2P throughput; campaigns gate what Lola may text.</p>
   <div id="complianceState"><div class="state">Load to see brands &amp; campaigns.</div></div>
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
-    <div style="background:var(--bg2);border:0.5px solid var(--border);border-radius:16px;padding:18px">
-      <h3 style="font-size:13px;letter-spacing:-.01em;margin-bottom:4px">Register a brand</h3>
-      <p class="muted" style="margin:0 0 14px;font-size:12px">Legal entity for TCR. EIN must match IRS records exactly.</p>
+  <div class="forms">
+    <div class="panel">
+      <h3>Register a brand</h3>
+      <p class="muted">Legal entity for TCR. EIN must match IRS records exactly.</p>
       <div class="fld"><label>Entity type</label><select id="bEntity"><option>PRIVATE_PROFIT</option><option>PUBLIC_PROFIT</option><option>NON_PROFIT</option><option>GOVERNMENT</option><option>SOLE_PROPRIETOR</option></select></div>
       <div class="fld"><label>Display name</label><input id="bDisplay" placeholder="Acme Salon"/></div>
       <div class="fld"><label>Legal company name</label><input id="bCompany" placeholder="Acme Salon LLC"/></div>
@@ -188,9 +276,9 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
       <div id="brandMsg" style="margin-top:10px;font-size:12.5px"></div>
     </div>
 
-    <div style="background:var(--bg2);border:0.5px solid var(--border);border-radius:16px;padding:18px">
-      <h3 style="font-size:13px;letter-spacing:-.01em;margin-bottom:4px">Register a campaign</h3>
-      <p class="muted" style="margin:0 0 14px;font-size:12px">Needs a verified brand. Samples must include opt-out language.</p>
+    <div class="panel">
+      <h3>Register a campaign</h3>
+      <p class="muted">Needs a verified brand. Samples must include opt-out language.</p>
       <div class="fld"><label>Brand</label><select id="cBrand"><option value="">Select a brand…</option></select></div>
       <div class="fld"><label>Use case</label><select id="cUsecase"><option>CUSTOMER_CARE</option><option>DELIVERY_NOTIFICATION</option><option>ACCOUNT_NOTIFICATION</option><option>MARKETING</option><option>MIXED</option><option>LOW_VOLUME</option><option>SOLE_PROPRIETOR</option></select></div>
       <div class="fld"><label>Description</label><textarea id="cDesc" rows="2" style="background:var(--bg2);border:0.5px solid var(--border);border-radius:10px;padding:10px;color:var(--text);font-family:var(--ff);font-size:13px">Appointment reminders, confirmations, and booking follow-ups for salon clients.</textarea></div>
@@ -202,11 +290,14 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
       <div id="campaignMsg" style="margin-top:10px;font-size:12.5px"></div>
     </div>
   </div>
+
+  </section>
+  </main>
 </div>
 
 <style>
 .fld{display:flex;flex-direction:column;gap:5px;margin-bottom:11px}
-.fld label{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.fld label{font-size:12.5px;color:var(--muted)}
 .fld input,.fld select{background:var(--surface);border:0.5px solid var(--border);border-radius:10px;color:var(--text);padding:9px 12px;font-size:13px;font-family:var(--ff);outline:none;width:100%}
 .fld input:focus,.fld select:focus{border-color:var(--volt)}
 .ok{color:#8affc4}.err{color:#ffb3aa}
@@ -214,7 +305,7 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
 .dot.live{background:#8affc4;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(138,255,196,.45)}50%{box-shadow:0 0 0 7px rgba(138,255,196,0)}}
 .wire{margin-top:14px;background:var(--bg2);border:0.5px solid var(--border);border-radius:16px;padding:16px}
-.wire h4{margin:0 0 4px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.wire h4{margin:0 0 4px;font-size:12.5px;font-weight:500;color:var(--muted)}
 .wire .val{font-size:13px}
 </style>
 
@@ -600,15 +691,26 @@ async function syncConnections(){
 }
 
 async function copyMcpUrl(btn){
-  const orig = btn.textContent;
+  const idle = 'Copy connection link';
+  const hint = document.getElementById('mcpHint');
+  const say = (t, done) => { btn.textContent = t; btn.classList.toggle('done', !!done); };
+  btn.disabled = true;
   try{
     const r = await fetch('/api/admin/mcp-url', { headers:{ Authorization:'Bearer '+token } });
+    if(r.status === 401){ location.href = '/login'; return; }
+    if(r.status === 403) throw new Error('This account is not an operator. Sign in with the operator email.');
     const j = await r.json();
-    if(!r.ok || !j.url) throw new Error(j.error || 'failed');
+    if(!r.ok || !j.url) throw new Error(j.error || 'Could not get the link. Try again.');
     await navigator.clipboard.writeText(j.url);
-    btn.textContent = 'Copied';
-  }catch(e){ btn.textContent = 'Could not copy'; }
-  setTimeout(() => { btn.textContent = orig; }, 2500);
+    say('Copied', true);
+    if(hint) hint.textContent = 'Now paste it into the URL field in Telnyx.';
+  }catch(e){
+    say('Try again');
+    if(hint) hint.textContent = String((e && e.message) || e);
+  }finally{
+    btn.disabled = false;
+    setTimeout(() => say(idle), 3000);
+  }
 }
 
 async function loadLolaHealth(){
@@ -1012,6 +1114,24 @@ function timeAgo(iso){
   if(s < 86400) return Math.round(s/3600) + 'h ago';
   return Math.round(s/86400) + 'd ago';
 }
+</script>
+<script>
+(function(){
+  var views = ['connect','salons','lola','lines'];
+  function show(){
+    var h = (location.hash || '').slice(1);
+    var v = views.indexOf(h) > -1 ? h : 'connect';
+    document.querySelectorAll('.view').forEach(function(s){ s.hidden = s.id !== 'v-' + v; });
+    document.querySelectorAll('[data-nav]').forEach(function(a){
+      var on = a.getAttribute('data-nav') === v;
+      a.classList.toggle('on', on);
+      if(on) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
+    });
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', show);
+  show();
+})();
 </script>
 <script src="ux-runtime.js"></script>
 </body>
