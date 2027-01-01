@@ -493,7 +493,7 @@ footer .c{font-size:12px;color:var(--text3)}
   <a class="logo" href="/">LOLA<b>DESK</b></a>
   <nav aria-label="Footer">
     <a href="/ai-receptionist/hair-salons">For hair salons</a><a href="/ai-receptionist/med-spas">For med spas</a><a href="/ai-receptionist/barbershops">For barbershops</a>
-    <a href="#pricing">Pricing</a><a href="/login">Sign in</a><a href="/start">Get started</a><a href="/support">Support</a>
+    <a href="#pricing">Pricing</a><a href="/login">Sign in</a><a href="/start">Get started</a><a href="/support">Support</a><a id="ftWa" href="/support" hidden>WhatsApp</a>
     <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/sms-terms">SMS Terms</a><a href="/ai">AI &amp; Recording</a><a href="/legal">Legal</a><a href="mailto:hello@loladesk.com">hello@loladesk.com</a>
   </nav>
   <div class="c">© 2026 LolaDesk · Miami Beach</div>
@@ -659,7 +659,7 @@ addEventListener('DOMContentLoaded',function(){
   }
   var FALLBACK_AGENT='assistant-57f2d23e-48b1-4107-9811-c40b296f15b6';
   // the agent widget waits until the page is idle, so the first paint is instant
-  var mountLater=function(){fetch('/api/customer-care?public=1').then(function(r){return r.json();}).then(function(d){mountAgent((d&&d.agent_id)||FALLBACK_AGENT);}).catch(function(){mountAgent(FALLBACK_AGENT);});};
+  var mountLater=function(){fetch('/api/customer-care?public=1').then(function(r){return r.json();}).then(function(d){if(d&&d.whatsapp){var w=document.getElementById('ftWa');w.href='https://wa.me/'+String(d.whatsapp).replace(/\D/g,'');w.hidden=false;}mountAgent((d&&d.agent_id)||FALLBACK_AGENT);}).catch(function(){mountAgent(FALLBACK_AGENT);});};
   if('requestIdleCallback' in window) requestIdleCallback(mountLater,{timeout:4000}); else setTimeout(mountLater,2500);
 });
 </script>

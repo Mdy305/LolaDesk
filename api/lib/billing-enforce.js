@@ -152,8 +152,11 @@ export async function runTrialReminders(c, { now = new Date() } = {}) {
 
 async function platformNotice(tenant, to, text) {
   try {
-    const { sendPlatformWhatsApp } = await import('./platform-whatsapp.js');
+    const { sendPlatformWhatsApp, ownerWhatsApp } = await import('./platform-whatsapp.js');
     const { db } = await import('./db.js');
+    const { normalizeE164 } = await import('./telnyx-client.js');
+    const yes = await ownerWhatsApp(db(), tenant.id);   // only owners who said yes, on that very number
+    if (!yes?.on || yes.phone !== normalizeE164(to || '')) return { sent: false, reason: 'no_permission' };
     return await sendPlatformWhatsApp(db(), { to, text, name: tenant.name });
   } catch (_) { return { sent: false }; }
 }
@@ -172,8 +175,9 @@ export async function notifyOwner(tenant, text, { subject = 'Your LolaDesk accou
       if (to) {
         // platform: news from LolaDesk itself (payment, trial, number) comes from LolaDesk's own WhatsApp.
         if (platform) { const r = await platformNotice(tenant, to, text); if (r.sent) { out.texted = true; out.whatsapp = true; } }
-        // WhatsApp first when the salon has it (no 10DLC wait, no carrier filtering); SMS is the backup.
-        if (!out.texted) try {
+        // Client messages: WhatsApp first when the salon has it (no 10DLC wait, no carrier filtering); SMS is the backup.
+        // LolaDesk news never takes this way: without the owner's yes it is a normal text.
+        if (!out.texted && !platform) try {
           const { sendOwnerWhatsApp } = await import('./whatsapp-setup.js');
           const { db } = await import('./db.js');
           const wa = await sendOwnerWhatsApp(db(), tenant, to, text);

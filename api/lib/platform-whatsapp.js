@@ -24,6 +24,19 @@ export async function savePlatformWhatsApp(c, value) {
   if (error) throw new Error('Could not save LolaDesk’s WhatsApp number: ' + String(error.message || error).slice(0, 160));
 }
 
+/** The owner's own yes or no to WhatsApp from LolaDesk: { on, phone, at }. WhatsApp requires the yes. */
+const ownerKey = (tenantId) => 'owner_whatsapp:' + tenantId;
+export async function ownerWhatsApp(c, tenantId) {
+  if (!c || !tenantId) return null;
+  try { const { data } = await c.from('platform_settings').select('value').eq('key', ownerKey(tenantId)).maybeSingle(); return data?.value || null; }
+  catch (_) { return null; }
+}
+export async function saveOwnerWhatsApp(c, tenantId, { on, phone }) {
+  const at = new Date().toISOString();
+  const { error } = await c.from('platform_settings').upsert({ key: ownerKey(tenantId), value: { on: on === true, phone: phone || null, at }, updated_at: at }, { onConflict: 'key' });
+  return !error;
+}
+
 /** Did they write to LolaDesk on WhatsApp in the last 24 hours? (every message is kept as a support ticket) */
 async function windowOpen(c, phone, now) {
   try {

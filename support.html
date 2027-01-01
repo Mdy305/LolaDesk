@@ -40,6 +40,7 @@ details p{color:var(--muted);font-size:14.5px;margin-top:8px}
 
   <div class="grid">
     <a class="card" id="callCard" href="mailto:support@loladesk.com"><small>Call or text</small><b id="supportNumber">Setting up…</b><span>Lola answers 24/7</span></a>
+    <a class="card" id="waCard" aria-disabled="true"><small>WhatsApp</small><b id="waTitle">Opening soon</b><span id="waSub">Call or text Lola for now</span></a>
     <a class="card" href="mailto:support@loladesk.com"><small>Email</small><b>support@loladesk.com</b><span>Replies within one business day</span></a>
     <a class="card" href="/login"><small>Already a customer</small><b>Ask Lola in the app</b><span>Say “Lola, run a check” — she tests herself and fixes what she can</span></a>
   </div>
@@ -67,9 +68,9 @@ details p{color:var(--muted);font-size:14.5px;margin-top:8px}
       card.href = 'tel:' + j.number;
     } else { num.textContent = 'support@loladesk.com'; }
     if(j && j.whatsapp){
-      var w = document.createElement('a'); w.href = 'https://wa.me/' + String(j.whatsapp).replace(/\D/g,'');
-      w.target = '_blank'; w.rel = 'noopener'; w.className = card.className; w.textContent = 'Message us on WhatsApp';
-      card.parentNode.insertBefore(w, card.nextSibling);
+      var w = document.getElementById('waCard'); w.href = 'https://wa.me/' + String(j.whatsapp).replace(/\D/g,'');
+      w.target = '_blank'; w.rel = 'noopener'; w.removeAttribute('aria-disabled');
+      document.getElementById('waTitle').textContent = 'Message us'; document.getElementById('waSub').textContent = 'Lola answers 24/7';
     }
     if(j && j.agent_id){
       var el = document.createElement('telnyx-ai-agent');

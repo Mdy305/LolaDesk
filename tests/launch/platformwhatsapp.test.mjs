@@ -40,6 +40,13 @@ r = await notifyOwner(T.tenants[0], 'Your payment did not go through.', { email:
 ok(r.texted && !r.whatsapp && sent.length === 1 && sent[0].type !== 'WHATSAPP', 'Meta hasn’t approved the template yet → a normal text, once');
 live = live.map((t) => ({ ...t, status: 'APPROVED' })); await wa.syncTemplateStatuses(c);
 sent.length = 0;
+r = await notifyOwner(T.tenants[0], 'Your payment did not go through.', { email: false, platform: true });
+ok(r.texted && !r.whatsapp, 'the owner never said yes → no WhatsApp, a normal text');
+await pw.saveOwnerWhatsApp(c, 't1', { on: true, phone: GUEST });
+r = await notifyOwner(T.tenants[0], 'x', { email: false, platform: true });
+ok(!r.whatsapp, 'a yes for another number does not count');
+await pw.saveOwnerWhatsApp(c, 't1', { on: true, phone: OWNER });
+sent.length = 0;
 r = await notifyOwner(T.tenants[0], 'Your payment did not go through.\nTry again.', { email: false, platform: true });
 ok(r.whatsapp && sent.length === 1 && sent[0].from === CARE && sent[0].to === OWNER && sent[0].type === 'WHATSAPP', 'approved → the owner gets it on WhatsApp from LolaDesk');
 ok(!JSON.stringify(sent[0]).includes('\\n'), 'line breaks are removed (Meta refuses them)');
@@ -75,4 +82,23 @@ ok(r.ok && (await publicCare(c)).whatsapp === SPARE && (await publicCare(c)).num
 ok((await handleCareText(c, { to: SPARE, from: GUEST, text: 'hello?', channel: 'whatsapp' }, quiet))?.handled === 'care_text', 'and Lola answers there too');
 await wa.syncWhatsApp(c);
 ok((await pw.platformWhatsApp(c)).number === SPARE, 'the nightly sync keeps the operator’s choice');
+
+// ── the owner's own switch (dashboard, Settings, onboarding) ──
+T.tenant_users = [{ user_id: 'u1', tenant_id: 't1', role: 'owner' }, { user_id: 'u2', tenant_id: 't1', role: 'staff' }];
+globalThis.__authUsers = { own: { id: 'u1', email: 'ana@x.test' }, staff: { id: 'u2', email: 'staff@x.test' } };
+const ownerWa = (await import(P + 'owner-whatsapp.js')).default;
+const hit = (method, user, body) => new Promise((done) => { let code = 200; const res = { setHeader() {}, status(n) { code = n; return res; }, json(o) { done({ code, ...o }); return res; }, end() { done({ code }); } }; ownerWa({ method, headers: user ? { authorization: 'Bearer ' + user } : {}, query: {}, body }, res); });
+T.platform_settings = T.platform_settings.filter((x) => !x.key.startsWith('owner_whatsapp:'));
+ok((await hit('GET', null)).code === 401 && (await hit('POST', 'staff', { on: true, phone: GUEST })).code === 403 && T.tenants[0].operator_phone === OWNER, 'only the signed-in owner can see or change it');
+r = await hit('GET', 'own');
+ok(r.ok && !r.on && !r.decided && r.phone === OWNER && r.line === SPARE, 'not asked yet; their cell is already filled in');
+r = await hit('POST', 'own', { on: true, phone: '12' });
+ok(r.code === 400 && T.tenants[0].operator_phone === OWNER, 'a half-typed number is refused and nothing changes');
+r = await hit('POST', 'own', { on: true, phone: '(305) 555-7777' });
+ok(r.on && r.decided && T.tenants[0].operator_phone === '+13055557777', 'yes → saved with their cell');
+T.tenants[0].operator_phone = OWNER;
+r = await hit('GET', 'own');
+ok(!r.on && !r.decided, 'the cell changed elsewhere → a new yes is needed');
+r = await hit('POST', 'own', { on: false });
+ok(!r.on && r.decided, 'no → remembered, never asked again');
 process.exit(fails ? 1 : 0);
