@@ -81,6 +81,10 @@
     </div>
     <div class="btn-row"><button class="btn-p" onclick="saveSalon()">Save salon details</button></div>
     <div class="msg" id="salonMsg"></div>
+    <div class="fld" id="menuSyncBox" style="margin-top:16px;display:none"><label>Your Boulevard menu</label>
+      <div class="btn-row" style="margin-top:0"><button class="btn-g" id="menuSyncBtn" onclick="menuSync()">Sync services, prices and stylists</button></div>
+      <small style="display:block;margin-top:6px;font-size:11.5px;color:var(--text3);line-height:1.4">Reads your booking link. You see the changes before anything is saved, and your own edits stay.</small>
+      <div id="menuSyncOut" style="font-size:13px;line-height:1.5;margin-top:10px"></div></div>
     <div class="fld" style="margin-top:16px"><label for="sLolaBooking">When Lola books by phone, text or DM</label>
       <select id="sLolaBooking" onchange="saveBookingMode()" style="width:100%;background:var(--bg2);border:.5px solid var(--border);border-radius:10px;padding:11px 13px;color:var(--text)">
         <option value="loladesk">She books it in LolaDesk’s calendar (instant)</option>
@@ -433,6 +437,7 @@ function renderBookingLink(){
   const custom=own&&!isLolaPage(own)?own:'';
   const page=lolaPage(TENANT);
   setVal('sBookingUrl',custom);
+  const ms=document.getElementById('menuSyncBox'); if(ms) ms.style.display=/^https:\/\/(www\.)?joinblvd\.com\/b\//i.test(custom||'')?'':'none';
   const inp=document.getElementById('sBookingUrl'); if(inp) inp.placeholder=page||'Your LolaDesk booking page';
   const box=document.getElementById('bookLink'); if(box) box.textContent=custom||page||'—';
 }
@@ -548,6 +553,19 @@ async function blvdConnect(){
     document.getElementById('blvdKey').value=''; document.getElementById('blvdLocWrap').style.display='none'; msg('blvdMsg',d.say,true); blvdLoad();
   }catch(e){ msg('blvdMsg','Couldn’t reach LolaDesk. Try again.',false); }
   finally{ b.disabled=false; b.textContent=t; }
+}
+async function menuSync(apply,retire){
+  const out=document.getElementById('menuSyncOut'), btn=document.getElementById('menuSyncBtn'); btn.disabled=true; out.textContent=apply?'Saving…':'Reading your Boulevard menu…';
+  try{
+    const r=await fetch('/api/menu-sync',apply?{method:'POST',headers:H(),body:JSON.stringify({retire:!!retire})}:{headers:H()}); const d=await r.json();
+    if(!d.ok){ out.textContent=d.error||'That didn’t work. Nothing was changed.'; return; }
+    const list=(t,a,f)=>a&&a.length?'<div style="margin-top:6px"><b>'+t+' ('+a.length+')</b>: '+a.map(f).map(esc).join(' · ')+'</div>':'';
+    const sum=list('New services',d.added,x=>x.name+' '+x.minutes+' min'+(x.price?' $'+x.price:''))+list('Lengths corrected',d.lengths,x=>x.name+' '+(x.from||'?')+' → '+x.to+' min')+list('Prices filled',d.prices,x=>x.name+' $'+x.to)+list('New stylists',d.team_added,x=>x)+list('Kept as you set them',d.kept,x=>x.name+' ('+x.why+(x.source?', Boulevard says '+x.source:'')+')')+list('No length in Boulevard, skipped',d.no_length,x=>x);
+    if(apply){ out.innerHTML='Done.'+sum+list('Hidden',d.hidden,x=>x); return; }
+    const old=d.hidden||[];
+    out.innerHTML=(sum||'Everything already matches.')+list('In LolaDesk but not in Boulevard',old,x=>x)
+      +'<div class="btn-row" style="margin-top:10px">'+(old.length?'<button class="btn-p" onclick="menuSync(true,true)">Sync and hide those '+old.length+'</button><button class="btn-g" onclick="menuSync(true,false)">Sync and keep them</button>':'<button class="btn-p" onclick="menuSync(true,false)">Sync</button>')+'</div>';
+  }catch(e){ out.textContent='Couldn’t reach LolaDesk. Try again.'; } finally{ btn.disabled=false; }
 }
 async function blvdDisconnect(){
   if(!confirm('Disconnect Boulevard? Lola will book in LolaDesk’s calendar instead.')) return;

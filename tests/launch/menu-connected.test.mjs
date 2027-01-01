@@ -25,7 +25,7 @@ const squareCatalog = {
 const squareTeam = { team_member_booking_profiles: [{ team_member_id: 'tm1', display_name: 'Maria', is_bookable: true }] };
 const boulevardCats = {
   cart: { availableCategories: [{ id: 'c1', name: 'Color', disabled: false, availableItems: [
-    { __typename: 'CartAvailableBookableItem', id: 'i1', name: 'Balayage', disabled: false, listPriceRange: { min: '180', max: '220' }, listDurationRange: { min: 120, max: 150 } }] }] },
+    { __typename: 'CartAvailableBookableItem', id: 'i1', name: 'Balayage', disabled: false, listPriceRange: { min: 18000, max: 22000 }, listDurationRange: { min: 120, max: 150 } }] }] },
 };
 
 const realFetch = globalThis.fetch;

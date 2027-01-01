@@ -3,7 +3,7 @@
  * ════════════════════════════════════════════════════════════════
  * menu = { services:[{ id?, name, category?, price?, minutes?, staff?:[{ name, minutes?, price? }] }], team:[{ id?, name, role? }] }
  *   • a service already on the menu gets its real length (and price);
- *   • new services and stylists are added; nothing is ever deleted or switched off;
+ *   • new services and stylists are added; nothing is ever deleted, and nothing is hidden unless the owner asks (retire);
  *   • what the owner changed by hand stays: a value is only replaced while it is still the untouched
  *     default, or exactly what the last sync wrote (kept in provider_mappings.metadata);
  *   • no length in the source → no guess: an existing service is left alone, a new one is reported.
@@ -16,7 +16,7 @@ const pos = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n
 const mins = (v) => { const n = pos(v); return n && n >= 5 && n <= 720 ? Math.round(n) : null; };
 async function must(q) { const { data, error } = await q; if (error) throw new Error(error.message || 'database error'); return data; }
 
-export async function applySyncedMenu(c, tenantId, menu, { provider, dryRun = false } = {}) {
+export async function applySyncedMenu(c, tenantId, menu, { provider, dryRun = false, retire = false } = {}) {
   if (!c || !tenantId || !provider) return { ok: false, error: 'missing_input' };
   const src = (menu?.services || []).filter((s) => key(s?.name));
   const report = { ok: true, dry_run: dryRun, provider, lengths: [], prices: [], added: [], team_added: [], kept: [], no_length: [], not_in_source: [] };
@@ -66,11 +66,11 @@ export async function applySyncedMenu(c, tenantId, menu, { provider, dryRun = fa
     else if (last.minutes != null ? now === last.minutes : (!now || now === 60)) {
       Object.assign(patch, { duration_minutes: minutes, active_duration_1_min: minutes });
       wrote.minutes = minutes; report.lengths.push({ name: row.name, from: now || null, to: minutes });
-    } else report.kept.push({ name: row.name, why: `set to ${now} min by hand`, source: minutes });
+    } else report.kept.push({ name: row.name, why: `you have ${now} min`, source: minutes });
     const cost = Number(row.price) || 0;
     if (price && cost === price) wrote.price = price;
     else if (price && (last.price != null ? cost === Number(last.price) : !cost)) { patch.price = price; wrote.price = price; report.prices.push({ name: row.name, from: cost, to: price }); }
-    else if (price) report.kept.push({ name: row.name, why: `priced $${cost} by hand`, source: price });
+    else if (price) report.kept.push({ name: row.name, why: `your price is $${cost}`, source: price });
     if (!dryRun) {
       if (Object.keys(patch).length) await must(c.from('services').update(patch).eq('tenant_id', tenantId).eq('id', row.id));
       await saveMap('service', row.id, ext, wrote);
@@ -81,7 +81,7 @@ export async function applySyncedMenu(c, tenantId, menu, { provider, dryRun = fa
   // ── the team ──
   const people = new Map();
   for (const p of [...(menu.team || []), ...src.flatMap((s) => s.staff || [])]) if (key(p?.name) && !people.has(key(p.name))) people.set(key(p.name), p);
-  const staffId = new Map();
+  const staffId = new Map(), extOf = new Map();
   for (const [k, p] of people) {
     const ext = String(p.id || 'name:' + k);
     let row = byExternal('staff', ext, staff) || staff.find((x) => key(x.name) === k) || null;
@@ -96,27 +96,76 @@ export async function applySyncedMenu(c, tenantId, menu, { provider, dryRun = fa
       row = await must(c.from('staff').insert({ tenant_id: tenantId, name: String(p.name).trim().slice(0, 80), role: p.role || 'Stylist', is_active: true }).select().single());
     }
     if (row.is_active === false) continue;
-    staffId.set(k, row.id);
-    await saveMap('staff', row.id, ext, {});
+    staffId.set(k, row.id); extOf.set(row.id, ext);
+    if (!mapOf('staff', row.id)) await saveMap('staff', row.id, ext, {});
   }
   if (!dryRun && report.team_added.length) {
     await ensureBookingBaseline(tenantId);          // new stylists get the salon's opening hours
     for (const s of staff.filter((x) => x.name === PLACEHOLDER_STAFF && x.is_active !== false)) await must(c.from('staff').update({ is_active: false }).eq('tenant_id', tenantId).eq('id', s.id));
   }
 
-  // ── who does what, and each stylist's own time — only for stylists whose services nobody has picked yet ──
+  // ── who does what, and each stylist's own time and price. A stylist whose services were picked by hand
+  //    is left alone; for the others only links still exactly as the last sync wrote them are changed. ──
   if (!dryRun && staffId.size) {
-    const ids = [...staffId.values()];
-    const links = await must(c.from('staff_services').select('*').in('staff_id', ids));
-    const fresh = new Set(ids.filter((id) => !links.some((l) => l.staff_id === id)));
-    const rows = new Map();
+    const want = new Map();
     for (const s of src) for (const p of s.staff || []) {
       const sid = staffId.get(key(p.name)), svc = localOf.get(s);
-      if (!sid || !svc || !fresh.has(sid)) continue;
+      if (!sid || !svc) continue;
       const m = mins(p.minutes), pr = pos(p.price);
-      rows.set(sid + svc, { tenant_id: tenantId, staff_id: sid, service_id: svc, custom_duration_minutes: m && m !== mins(s.minutes) ? m : null, custom_price: pr && pr !== pos(s.price) ? pr : null });
+      if (!want.has(sid)) want.set(sid, {});
+      want.get(sid)[svc] = [m && m !== mins(s.minutes) ? m : null, pr && pr !== pos(s.price) ? pr : null];
     }
-    if (rows.size) { await must(c.from('staff_services').upsert([...rows.values()], { onConflict: 'staff_id,service_id' })); report.skills = rows.size; }
+    const links = await must(c.from('staff_services').select('*').in('staff_id', [...staffId.values()]));
+    report.skills = 0;
+    for (const [sid, next] of want) {
+      const mine = links.filter((l) => l.staff_id === sid), sm = mapOf('staff', sid), last = sm?.metadata?.links || null;
+      if (!last && mine.length) continue;
+      const cur = new Map(mine.map((l) => [l.service_id, [l.custom_duration_minutes ?? null, l.custom_price == null ? null : Number(l.custom_price)]]));
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const put = [], drop = [], keep = {};
+      for (const [svc, v] of Object.entries(next)) {
+        const have = cur.get(svc), was = last?.[svc];
+        if (have ? (same(have, v) || (was && same(have, was))) : !was) { keep[svc] = v; if (!have || !same(have, v)) put.push({ tenant_id: tenantId, staff_id: sid, service_id: svc, custom_duration_minutes: v[0], custom_price: v[1] }); }
+        else if (was) keep[svc] = was;
+      }
+      for (const [svc, was] of Object.entries(last || {})) if (!next[svc] && cur.has(svc) && same(cur.get(svc), was)) drop.push(svc);
+      if (put.length) await must(c.from('staff_services').upsert(put, { onConflict: 'staff_id,service_id' }));
+      if (drop.length) await must(c.from('staff_services').delete().eq('staff_id', sid).in('service_id', drop));
+      await saveMap('staff', sid, extOf.get(sid), { links: keep });
+      report.skills += put.length;
+    }
+  }
+
+  // ── retire:true (the owner asked): services the booking system doesn't have are hidden, never deleted —
+  //    unless a client is already booked for one. ──
+  if (retire) {
+    const gone = active.filter((s) => !used.has(s.id));
+    const busy = gone.length ? await must(c.from('bookings').select('service_id,status').eq('tenant_id', tenantId).in('service_id', gone.map((s) => s.id)).gte('start_time', new Date().toISOString())) : [];
+    const keepIds = new Set((busy || []).filter((b) => !/^cancel/i.test(b.status || '')).map((b) => b.service_id));
+    const hide = gone.filter((s) => !keepIds.has(s.id));
+    report.hidden = hide.map((s) => s.name);
+    if (!dryRun && hide.length) await must(c.from('services').update({ is_active: false }).eq('tenant_id', tenantId).in('id', hide.map((s) => s.id)));
   }
   return report;
+}
+
+/** The salon's booking link → its menu and team, in LolaDesk. */
+export async function syncFromLink(c, tenant, opts = {}) {
+  const link = await import('./connectors/boulevard-link.js');
+  if (!link.slugFrom(tenant?.booking_url)) return { ok: false, error: 'link_not_supported' };
+  try { return await applySyncedMenu(c, tenant.id, await link.readMenu(tenant.booking_url), { ...opts, provider: link.PROVIDER }); }
+  catch (e) { return { ok: false, error: e?.code || 'sync_failed', message: String(e?.message || e).slice(0, 200) }; }
+}
+
+/** Nightly: salons that have synced from their link once stay in step with it. */
+export async function syncLinkedMenus(c, { budgetMs = 20000 } = {}) {
+  const started = Date.now(), out = { synced: 0, failed: [] };
+  const rows = await must(c.from('provider_mappings').select('tenant_id').eq('provider', 'boulevard_link').eq('entity_type', 'staff'));
+  for (const id of new Set(rows.map((r) => r.tenant_id))) {
+    if (Date.now() - started > budgetMs) { out.cut_short = true; break; }
+    const t = await must(c.from('tenants').select('id,booking_url').eq('id', id).maybeSingle());
+    const r = t ? await syncFromLink(c, t) : null;
+    if (r?.ok) out.synced++; else if (r) out.failed.push({ tenant_id: id, error: r.error });
+  }
+  return out;
 }

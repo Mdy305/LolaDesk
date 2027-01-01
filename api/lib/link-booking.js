@@ -33,14 +33,15 @@ export async function setBookingMode(c, tenantId, mode) {
  * The booking step in link mode. Same inputs as book_appointment.
  * Returns what Lola says, and sends the text when we have the client's mobile.
  */
-export async function bookViaLink(tenant, body, { url, startsAt, service, durationMin, send } = {}) {
+export async function bookViaLink(tenant, body, { url, startsAt, service, durationMin, send, stylist = null, checked = false } = {}) {
   const tz = await salonTz(tenant.id);
-  const svcName = service?.name || body.service || 'your appointment';
+  const svcName = (service?.name || body.service || 'your appointment') + (stylist ? ` with ${stylist}` : '');
   const first = String(body.client_name || '').trim().split(/\s+/)[0] || '';
   if (!startsAt) return { speak: `Happy to set that up — what day and time would you like for ${svcName}?`, booked: false, needs_time: true };
 
   // Real availability first (it already includes the salon's own system through its calendar link / Zapier).
-  try {
+  // checked: the salon's own system was just asked — LolaDesk's calendar has nothing to add.
+  if (!checked) try {
     const av = await listAvailability({ tenant, date: startsAt, durationMin: durationMin || parseDurationMin(service?.duration, 60), service: svcName });
     const slots = (av?.slots || []).map((s) => new Date(s).toISOString());
     const want = new Date(startsAt).toISOString();

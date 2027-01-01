@@ -67,6 +67,11 @@ export default async function handler(req, res){
     if(Object.keys(patch).length === 0) return res.status(400).json({ ok:false, error:'no fields to update', ignored });
 
     const updated = await updateTenantFields(tenant.id, patch);
+    // A new Boulevard booking link brings its menu, real lengths, prices and team with it.
+    if(patch.booking_url && patch.booking_url !== tenant.booking_url){
+      try{ const { syncFromLink } = await import('./lib/menu-sync.js'); const { afterResponse } = await import('./lib/booking-outbox.js');
+        afterResponse(syncFromLink(c, { id: tenant.id, booking_url: patch.booking_url })); }catch(_){}
+    }
     return res.status(200).json({ ok:true, saved:Object.keys(patch), ignored, tenant: updated });
   }catch(e){
     return res.status(500).json({ error:String(e&&e.message||e) });
