@@ -495,6 +495,10 @@ body.ln-shell{padding-left:236px}
 #lnSupport .s-cancel{background:none;border:1px solid #28282e;color:#b4b4bc}
 #lnSupport .s-send{background:#f2f2f4;border:0;color:#0a0a0b;font-weight:600}
 #lnSupport .s-send:disabled{opacity:.5}
+#lnSupport .s-ways{display:flex;gap:8px;margin:0 0 14px}
+#lnSupport .s-ways a{flex:1;text-align:center;border:1px solid #28282e;border-radius:12px;padding:11px 8px;color:#f2f2f5;text-decoration:none;font-size:13.5px;font-weight:600}
+#lnSupport .s-ways a:hover,#lnSupport .s-ways a:focus-visible{border-color:#4a4a52}
+#lnSupport .s-ways .s-wa{border-color:#1f6b3d;color:#4be08a}
 #lnSupport .s-msg{font-size:13px;margin-top:10px;min-height:18px;color:#8a8a92}
 #lnSupport .s-list{margin-top:18px;border-top:1px solid #1e1e22;padding-top:14px;max-height:260px;overflow:auto}
 #lnSupport .s-list h3{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6e6e76;margin:0 0 8px}
@@ -504,6 +508,7 @@ body.ln-shell{padding-left:236px}
 #lnSupport .s-st.done{color:#5fc28a}
 #lnSupport .s-rp{margin-top:6px;padding:8px 10px;background:#121214;border-radius:10px;color:#d6d6dc}</style>
 <div class="s-card"><h2>Contact support</h2><p>Tell the LolaDesk team what you need. We reply within one business day — or just tell Lola: “tell support…”.</p>
+<div class="s-ways" id="lnSupportWays" hidden></div>
 <textarea id="lnSupportText" placeholder="What's going on?" aria-label="Your message" maxlength="2000"></textarea>
 <label><input type="checkbox" id="lnSupportUrgent"> It's urgent — Lola isn't answering or booking</label>
 <div class="s-msg" id="lnSupportMsg"></div>
@@ -513,6 +518,13 @@ body.ln-shell{padding-left:236px}
     const ta = box.querySelector('#lnSupportText'), msg = box.querySelector('#lnSupportMsg'), send = box.querySelector('[data-s-send]');
     setTimeout(() => ta.focus(), 30);
     box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('[data-s-close]')) close(); });
+    // LolaDesk's own line: call, text, and WhatsApp once it is connected.
+    fetch('/api/customer-care?public=1').then((r) => r.json()).then((j) => {
+      const el = box.querySelector('#lnSupportWays'); if (!el || !j) return;
+      const wa = String(j.whatsapp || '').replace(/\D/g, ''), n = String(j.number || '').replace(/[^\d+]/g, '');
+      el.innerHTML = (wa ? '<a class="s-wa" target="_blank" rel="noopener" href="https://wa.me/' + wa + '">WhatsApp</a>' : '') + (n ? '<a href="tel:' + n + '">Call</a><a href="sms:' + n + '">Text</a>' : '');
+      el.hidden = !el.innerHTML;
+    }).catch(() => {});
     // Your requests: what you asked and what the team answered (newest first).
     (async () => {
       try {

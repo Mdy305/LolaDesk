@@ -190,7 +190,7 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
   </section>
 
   <section class="view" id="v-lola" hidden>
-    <header class="vh"><h1>Lola</h1><p>Her support line, test calls and autopilot.</p></header><div class="sec-head">
+    <header class="vh"><h1>Lola</h1><p>Her support line, WhatsApp, test calls and autopilot.</p></header><div class="sec-head">
     <h2>LolaDesk support line</h2>
     <span id="careLive" class="pill trial">—</span>
   </div>
@@ -201,6 +201,13 @@ tbody tr:hover{background:rgba(255,255,255,.025)}
     <button class="btn" style="width:100%" id="careBtn" onclick="setupCare(this)">Set up the line</button>
     <div id="careResult" style="margin-top:12px;font-size:12.5px"></div>
   </div>
+
+  <div class="sec-head">
+    <h2>LolaDesk’s WhatsApp</h2>
+    <span id="waLive" class="pill trial">—</span>
+  </div>
+  <p class="muted lede">How LolaDesk reaches salon owners and how people reach LolaDesk. Lola answers every message. This is LolaDesk’s own number, never a salon’s.</p>
+  <div class="panel" style="max-width:560px"><div id="waState" aria-live="polite" class="muted" style="font-size:14px;line-height:1.6;margin:0">Checking…</div></div>
 
   <div class="sec-head">
     <h2>Live Test Call</h2>
@@ -897,7 +904,6 @@ async function telecomAction(action, tenantId, btn){
 }
 
 // ── Channels (Instagram / Messenger / WhatsApp) ───────────────────
-let FREE_WA = [];   // WhatsApp numbers no salon owns, from the last sync
 async function loadChannels(){
   const wrap = document.getElementById('channelsState');
   try{
@@ -915,10 +921,7 @@ async function loadChannels(){
       const wa = t.whatsapp.map(x=>`${esc(x.phone_number)} · WABA ${esc(x.waba_id||'—')} · ${esc(x.status)} · quality ${esc(x.quality_rating||'—')}<br>${(x.templates||[]).map(tp=>esc(tp.name)+': '+esc(tp.status)).join(' · ')}`).join('<br>') + (t.whatsapp_request?'<br>request: '+esc(t.whatsapp_request.status):'');
       return `<tr><td><strong>${esc(t.tenant.name||'—')}</strong><br><span class="muted">${esc(t.tenant.phone_number||'')}</span></td><td>${ig||'—'}</td><td>${fb||'—'}</td><td>${wa||'—'}</td></tr>`;
     }).join('');
-    const own = j.loladesk_whatsapp;
-    const tpls = own ? (j.templates||[]).filter(t=>t.waba_id===own.waba_id&&['owner_update','support_reply'].includes(t.name)).map(t=>esc(t.name)+': '+esc(t.status)).join(' · ') : '';
-    const mine = `<div class="state" style="text-align:left"><strong>LolaDesk’s own WhatsApp</strong> ${own?esc(own.number)+'<br><span class="muted">'+(tpls||'No templates yet')+'</span>':'<br><span class="muted">Not connected. Press Sync WhatsApp.</span>'}${FREE_WA.filter(n=>!own||n!==own.number).map(n=>`<br><button class="btn" style="margin-top:8px" onclick="channelAction('use_for_loladesk',this,{phone_number:'${esc(n)}'})">Use ${esc(n)} for LolaDesk</button>`).join('')}</div>`;
-    wrap.innerHTML = setup + mine + pend + (rows ? `<table style="margin-top:12px"><thead><tr><th>Salon</th><th>Instagram</th><th>Messenger</th><th>WhatsApp</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="state">No salon has connected a channel yet.</div>');
+    wrap.innerHTML = setup + pend + (rows ? `<table style="margin-top:12px"><thead><tr><th>Salon</th><th>Instagram</th><th>Messenger</th><th>WhatsApp</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="state">No salon has connected a channel yet.</div>');
   }catch(e){ wrap.innerHTML = '<div class="state">Couldn\'t reach the channels API.</div>'; }
 }
 async function channelAction(action, btn, extra){
@@ -927,8 +930,7 @@ async function channelAction(action, btn, extra){
     const r = await fetch('/api/admin/channels', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+token }, body: JSON.stringify({ action, ...(extra||{}) }) });
     const j = await r.json().catch(()=>({}));
     if(!j.ok) alert('Failed: ' + (j.error || r.status));
-    if(action === 'sync_whatsapp') FREE_WA = ((j.result||{}).unmatched||[]).map(x=>x.phone_number);
-    await loadChannels();
+    await loadChannels(); loadWa();
   }catch(e){ alert('Couldn\'t reach the channels API.'); }
   finally{ if(btn) btn.disabled = false; }
 }
@@ -1021,6 +1023,7 @@ loadTelecom(false);
 loadLolaHealth();
 loadAutopilot();
 loadCare();
+loadWa();
 
 // ── LolaDesk support line ─────────────────────────────────────────
 async function loadCare(){
@@ -1038,6 +1041,34 @@ async function loadCare(){
       st.textContent = j.telnyx ? 'No support line yet.' : 'Add TELNYX_API_KEY in Vercel first.';
     }
   }catch(e){ st.textContent = 'Couldn’t load the support line.'; }
+}
+// LolaDesk's own WhatsApp: connected → ready to pick → not in Telnyx yet. Looking never changes anything.
+async function loadWa(){
+  const el = document.getElementById('waState'), pill = document.getElementById('waLive');
+  const again = '<button class="btn" onclick="loadWa()">Check again</button>';
+  el.textContent = 'Checking…';
+  try{
+    const r = await fetch('/api/admin/channels?live=1', { headers:{ Authorization:'Bearer '+token } });
+    if(r.status === 403){ el.textContent = 'Only the LolaDesk owner (ADMIN_EMAILS) can set this up.'; return; }
+    const j = await r.json(), own = j.loladesk_whatsapp, w = j.waba || {};
+    if(own){
+      const name = { owner_update:'Notices to owners', support_reply:'Support replies' }, say = { APPROVED:'approved', REJECTED:'rejected by Meta' };
+      const t = (j.templates||[]).filter(x=>x.waba_id === own.waba_id && name[x.name]);
+      pill.className = 'pill active'; pill.textContent = 'Connected';
+      el.innerHTML = `Lola answers WhatsApp on <strong style="color:var(--text)">${esc(own.number)}</strong>.` +
+        t.map(x=>`<div style="display:flex;justify-content:space-between;gap:12px;margin-top:10px"><span>${name[x.name]}</span><span>${say[x.status]||'waiting for Meta'}</span></div>`).join('') +
+        `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><a class="btn" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${esc(own.number.replace(/\D/g,''))}">Send a test message</a><button class="btn" onclick="channelAction('sync_templates',this)">Refresh approvals</button></div>`;
+      return;
+    }
+    pill.className = 'pill trial'; pill.textContent = 'Not connected';
+    if(w.error || !j.waba){ el.innerHTML = `Couldn’t check Telnyx${w.error?': '+esc(w.error):'. The Telnyx key is missing.'}<div style="margin-top:14px">${again}</div>`; return; }
+    const free = (w.numbers||[]).filter(n=>!n.tenant_id && !n.conflict);
+    if(free.length){
+      el.innerHTML = 'Found on your WhatsApp account. Which one is LolaDesk’s?' + free.map(n=>`<div style="margin-top:12px"><button class="cta" style="margin:0;padding:12px 22px" onclick="channelAction('use_for_loladesk',this,{phone_number:'${esc(n.phone_number)}'})">Use ${esc(n.phone_number)}</button></div>`).join('');
+      return;
+    }
+    el.innerHTML = `<strong style="color:var(--text)">No number is on WhatsApp in Telnyx yet.</strong><ol style="margin:10px 0 16px;padding-left:20px"><li>In Telnyx, open Messaging, then WhatsApp.</li><li>Press Connect with Facebook and sign in to LolaDesk’s business.</li><li>Add LolaDesk’s number and enter the code Meta sends.</li></ol><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" style="text-decoration:none" target="_blank" rel="noopener" href="https://portal.telnyx.com/">Open Telnyx</a>${again}</div>`;
+  }catch(e){ el.innerHTML = 'Couldn’t load WhatsApp. <div style="margin-top:14px">'+again+'</div>'; }
 }
 async function setupCare(btn){
   const out = document.getElementById('careResult');

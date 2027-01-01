@@ -187,6 +187,8 @@
 
 <!-- MESSAGING -->
 <div class="pane" data-pane="2">
+  <!-- LolaDesk ↔ the owner on WhatsApp (owner-whatsapp.js) -->
+  <div data-owner-whatsapp></div>
   <div class="card">
     <h3>SMS status</h3>
     <div class="desc">10DLC registration is required by US carriers for business texting.</div>
@@ -411,7 +413,7 @@
 </div>
 
 </main></div>
-<script src="auth-guard.js"></script><script src="sidebar.js"></script><script src="/booking-ready.js" defer></script>
+<script src="auth-guard.js"></script><script src="sidebar.js"></script><script src="/owner-whatsapp.js" defer></script><script src="/booking-ready.js" defer></script>
 <script>
 let TENANT=null,SETTINGS={},selectedNumber='',STORED_DEPOSITS={};
 function token(){return window.LolaAuth?.token||localStorage.getItem('loladesk_token')||'';}

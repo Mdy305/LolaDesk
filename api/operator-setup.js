@@ -42,7 +42,7 @@ export default async function handler(req, res){
     out.operator_phone = phone;
   }
 
-  if(body.pin !== undefined){
+  if(body.pin !== undefined && String(body.pin).trim() !== ''){   // Settings sends an empty PIN when only the cell changes
     const pin = String(body.pin).trim();
     if(!/^\d{4,6}$/.test(pin)) return res.status(400).json({ error: 'PIN must be 4–6 digits' });
     await setOperatorPin(tenant.id, pin);
