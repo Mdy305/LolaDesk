@@ -17,6 +17,7 @@
  * defaults exist, stylists without hours get the salon's, the stand-in steps
  * aside) — it only ever fills what is missing, never what an owner set.
  */
+import { serviceMinutes } from './service-length.js';
 import { db } from './db.js';
 import { ensureBookingBaseline, PLACEHOLDER_STAFF } from './booking-seed.js';
 import { getBookingSettings } from './booking-repository.js';
@@ -38,8 +39,8 @@ export function hoursSet(settings) {
 }
 
 function minutesOf(s) {
-  const a1 = Number(s?.active_duration_1_min || 0), p = Number(s?.processing_duration_min || 0), a2 = Number(s?.active_duration_2_min || 0);
-  return (a1 || p || a2) ? a1 + p + a2 : Number(s?.duration_minutes || 0);
+  // No length at all is 'not bookable', never a guessed hour.
+  return Number(s?.duration_minutes || 0) || Number(s?.active_duration_1_min || 0) ? serviceMinutes(s) : 0;
 }
 const activeRow = (r) => r && r.is_active !== false && r.active !== false;
 

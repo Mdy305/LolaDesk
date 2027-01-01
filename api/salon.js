@@ -11,6 +11,7 @@
  * GET  ?resource=availability&date=&service_id=&staff_id=
  * POST {resource:'...', action:'create|update|delete', ...}
  */
+import { servicePhases } from './lib/service-length.js';
 import { bearer, getUserFromToken } from './lib/auth.js';
 import { resolveTenantForUser } from './lib/tenant-access.js';
 import { db, upsertClient, getTenantBySlug } from './lib/db.js';
@@ -511,12 +512,12 @@ export default async function handler(req,res){
           series:seriesId?{id:seriesId,pos:i+1,total:count,rule}:null});
         created.push(row);
         for(const [k,sv] of seq.entries()){
-          const phased=Number(sv.active_duration_1_min||0)||Number(sv.processing_duration_min||0);
+          const ph=servicePhases(sv);
           const {error:svcErr}=await c.from('booking_services').insert({
             booking_id:row.id,service_id:sv.id,staff_id:staffId,sequence_no:k+1,
-            active_duration_1_min:phased?Number(sv.active_duration_1_min||0):Number(sv.duration_minutes||60),
-            processing_duration_min:phased?Number(sv.processing_duration_min||0):0,
-            active_duration_2_min:phased?Number(sv.active_duration_2_min||0):0,
+            active_duration_1_min:ph.active1,
+            processing_duration_min:ph.processing,
+            active_duration_2_min:ph.active2,
             price:Number(sv.price||0)});
           if(svcErr)throw new Error('booking_services write failed (sequence '+(k+1)+'): '+(svcErr.message||JSON.stringify(svcErr)));
         }
