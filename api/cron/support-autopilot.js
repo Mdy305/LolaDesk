@@ -15,6 +15,8 @@ export default async function handler(req, res) {
     const r = await SendEmail({ to, subject, textContent: text, html: `<p>${esc}</p><p>— Lola, LolaDesk support</p>`, from: process.env.EMAIL_FROM || SUPPORT_EMAIL });
     return !!(r && (r.success === true || r.sent === true || r.id || r.messageId));
   };
-  const out = await runSupportAutopilot(c, { sendSms: sendSMS, sendEmail, careNumber: care?.number || null });
+  const { sendPlatformWhatsApp } = await import('../lib/platform-whatsapp.js');
+  const sendWhatsApp = (t, text) => sendPlatformWhatsApp(c, { to: t.phone, text, name: String(t.name || '').split(' ')[0], template: 'support_reply' });
+  const out = await runSupportAutopilot(c, { sendSms: sendSMS, sendEmail, sendWhatsApp, careNumber: care?.number || null });
   return res.status(200).json({ ok: true, ...out });
 }

@@ -153,7 +153,7 @@ async function handleText(raw,res,noteEvent,signed=false){
   if(!row){
     // LolaDesk's own support line: Lola answers questions about the app.
     try{
-      const care = await handleCareText(db(), { to: toN, from: fromN, text }, { send: (m) => sendSMS({ ...m, type }) });
+      const care = await handleCareText(db(), { to: toN, from: fromN, text, channel }, { send: (m) => sendSMS({ ...m, type }) });
       if(care) return res.status(200).json({ ok:true, handled: care.handled });
     }catch(e){ console.warn('[care-sms]', String(e?.message||e).slice(0,120)); }
     // Owner only on LolaDesk's own owner line: a number no salon owns ('not_found' — never a salon's

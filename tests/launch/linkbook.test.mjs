@@ -15,7 +15,7 @@ T.tenants = [{ id: TID, name: 'MMA Salon', slug: 'mma', subscription_status: 'ac
 T.tenant_numbers = [{ tenant_id: TID, phone_number: '+13055550100', kind: 'primary', status: 'active' }];
 T.tenant_users = [{ user_id: 'u1', tenant_id: TID, role: 'owner', status: 'active' }];
 globalThis.__authUsers = { tok: { id: 'u1', email: 'o@mma.com' } };
-T.booking_settings = [{ tenant_id: TID, timezone: TZ, slot_interval_minutes: 30, minimum_notice_minutes: 0, booking_horizon_days: 90, default_buffer_before_min: 0, default_buffer_after_min: 0, metadata: {} }];
+T.booking_settings = [{ tenant_id: TID, timezone: TZ, slot_interval_minutes: 30, minimum_notice_minutes: 0, booking_horizon_days: 90, default_buffer_before_min: 0, default_buffer_after_min: 0, metadata: { lola_booking: 'loladesk' } }];
 T.services = [{ id: 'cut', tenant_id: TID, name: 'Cut', duration_minutes: 60, price: 80, is_active: true }];
 T.staff = [{ id: 'ana', tenant_id: TID, name: 'Ana', is_active: true }];
 T.staff_services = []; T.staff_schedules = []; for (let d = 0; d < 7; d++) T.staff_schedules.push({ tenant_id: TID, staff_id: 'ana', day_of_week: d, start_time: '09:00', end_time: '17:00' });
@@ -25,7 +25,7 @@ const run = async (mod, req) => { const h = (await import(P + mod)).default; ret
 const { SKILLS } = await import(P + 'lola-tools.js');
 
 let r = await SKILLS.book_appointment(T.tenants[0], { service: 'Cut', date: day, time: '11:00am', client_name: 'Sarah Kim', client_phone: '+13055554444' });
-ok(r.booked && T.bookings.length === 1, 'default: Lola books straight into LolaDesk');
+ok(r.booked && T.bookings.length === 1, 'owner keeps LolaDesk’s calendar: Lola books straight into it');
 r = await run('lola/booking-mode.js', { body: { mode: 'link' } });
 ok(r.ok && r.mode === 'link', 'owner chooses “Lola texts my booking link”');
 T.tenants[0].booking_url = '';

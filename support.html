@@ -66,6 +66,11 @@ details p{color:var(--muted);font-size:14.5px;margin-top:8px}
       num.textContent = d.length === 10 ? '(' + d.slice(0,3) + ') ' + d.slice(3,6) + '-' + d.slice(6) : j.number;
       card.href = 'tel:' + j.number;
     } else { num.textContent = 'support@loladesk.com'; }
+    if(j && j.whatsapp){
+      var w = document.createElement('a'); w.href = 'https://wa.me/' + String(j.whatsapp).replace(/\D/g,'');
+      w.target = '_blank'; w.rel = 'noopener'; w.className = card.className; w.textContent = 'Message us on WhatsApp';
+      card.parentNode.insertBefore(w, card.nextSibling);
+    }
     if(j && j.agent_id){
       var el = document.createElement('telnyx-ai-agent');
       el.setAttribute('agent-id', j.agent_id);

@@ -287,8 +287,9 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       <div id="learnForm">
         <div class="step-label">Teach Lola</div>
         <h2>Let her learn<br/>your salon.</h2>
-        <p class="sub">Three links. Lola reads your website, your Google Maps listing and your Instagram — services, prices, team, hours, what your reviewers say and the salons around you — then builds your growth plan. About 30 seconds.</p>
+        <p class="sub">Your links. Lola reads your website, your booking page, your Google Maps listing and your Instagram — services, prices, team, hours, what your reviewers say and the salons around you — then builds your growth plan. About 30 seconds.</p>
         <div class="field"><label>Website</label><input class="input" id="learnSite" placeholder="yoursalon.com" autocomplete="url" inputmode="url"/></div>
+        <div class="field"><label>Booking link</label><input class="input" id="learnBook" placeholder="Where your clients book today" inputmode="url"/><small class="hint" style="display:block;font-size:12px;color:var(--muted);margin-top:6px">Boulevard syncs by itself: services, prices, stylists and open times. Leave empty if it’s on your website.</small></div>
         <div class="field"><label>Google Maps link</label><input class="input" id="learnMaps" placeholder="maps.app.goo.gl/… or your salon’s name and city" inputmode="url"/><small class="hint" style="display:block;font-size:12px;color:var(--muted);margin-top:6px">On Google Maps, open your salon → Share → Copy link.</small></div>
         <div class="field"><label>Instagram</label><input class="input" id="learnIg" placeholder="@yoursalon or instagram.com/yoursalon"/></div>
         <div class="field"><label>Or paste your menu &amp; prices</label><textarea class="input" id="learnNotes" rows="4" placeholder="Women's cut — $85&#10;Balayage — from $250 (3 hrs)&#10;Blowout — $55" style="resize:vertical;min-height:96px"></textarea></div>
@@ -742,9 +743,9 @@ try{
 let learnTick=null;
 function learnRows(n){['l-read','l-menu','l-team','l-brand','l-plan','l-grow'].forEach((id,i)=>mark(id,i<n?'done':i===n?'running':''));}
 async function learnNow(){
-  const website=v('learnSite').trim(), notes=v('learnNotes').trim(), maps_url=v('learnMaps').trim(), instagram=v('learnIg').trim(), city=S.location||'';
+  const website=v('learnSite').trim(), notes=v('learnNotes').trim(), maps_url=v('learnMaps').trim(), instagram=v('learnIg').trim(), booking_link=v('learnBook').trim(), city=S.location||'';
   const err=document.getElementById('err6');
-  if(!website&&!maps_url&&!notes&&!S.files.length){err.textContent='Add your website or Google Maps link, paste your menu, or drop a file — or skip for now.';return;}
+  if(!website&&!maps_url&&!booking_link&&!notes&&!S.files.length){err.textContent='Add your website, booking link or Google Maps link, paste your menu, or drop a file — or skip for now.';return;}
   if(!S.token){err.textContent='Your session is missing. Skip for now; you can teach Lola any time from the menu under your name.';return;}
   err.textContent='';
   document.getElementById('learnForm').style.display='none';
@@ -779,7 +780,7 @@ async function learnNow(){
     fr.classList.remove('running'); fr.classList.add('done'); fr.querySelector('small').textContent=filesMsg||'Read';
   }
   const learnNotes=(notes+(fileNotes?'\n'+fileNotes:'')).slice(0,14000);
-  if(!website&&!maps_url&&!learnNotes){
+  if(!website&&!maps_url&&!booking_link&&!learnNotes){
     // Only a client list: nothing to learn a profile from — done.
     clearInterval(learnTick); learnRows(5);
     document.getElementById('learnTitle').textContent='Your clients are in.';
@@ -788,7 +789,7 @@ async function learnNow(){
     document.getElementById('learnDone').style.display='flex'; setOrb('speaking'); return;
   }
   let r;
-  try{ r=await fetchJson('/api/onboarding/learn',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.token},body:JSON.stringify({website,maps_url,notes:learnNotes,city,instagram})},58000); }
+  try{ r=await fetchJson('/api/onboarding/learn',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.token},body:JSON.stringify({website,maps_url,booking_link,notes:learnNotes,city,instagram})},58000); }
   catch(e){ r={ok:false,b:{say:e.name==='AbortError'?'That took too long. Try pasting your menu instead.':'The network dropped. Try again.'}}; }
   clearInterval(learnTick);
   const d=(r&&r.b)||{};
@@ -805,8 +806,9 @@ async function learnNow(){
   sub('l-read',[d.source&&d.source.website?d.source.website.replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,''):'',gg&&gg.rating?'Google Maps '+Number(gg.rating).toFixed(1)+'★ · '+Number(gg.reviews_count||0).toLocaleString()+' reviews':'',gr&&gr.instagram&&gr.instagram.followers?'@'+gr.instagram.handle+' · '+Number(gr.instagram.followers).toLocaleString()+' followers':''].filter(Boolean).join(' · ')||'Your menu');
   sub('l-grow',gr?(gg&&gg.rank?'#'+gg.rank+' of '+gg.of+' salons around you'+(gr.moves&&gr.moves[0]?' · first move: '+gr.moves[0].title:''):(gr.moves&&gr.moves[0]?'First move: '+gr.moves[0].title:'Ready in Marketing')):'Ready in Marketing');
   sub('l-menu',(p.services||[]).length?(p.services.length+' services'+((p.services||[]).slice(0,3).map(x=>x.name).length?' · '+p.services.slice(0,3).map(x=>x.name).join(', '):'')):'None found yet — add them in Services');
-  const rep=d.report||{};
-  sub('l-team',[(p.team||[]).length?p.team.slice(0,4).map(x=>x.name.split(' ')[0]).join(', '):'',rep.hours?('Hours set from '+(rep.hours_source==='google'?'Google':'your website')):(p.hours_text||'')].filter(Boolean).join(' · ')||'Add them in Team');
+  const rep=d.report||{}, bs=d.booking_sync&&d.booking_sync.ok?d.booking_sync:null;
+  if(bs) sub('l-menu',bs.services_total+' services synced from Boulevard');
+  sub('l-team',[bs&&(bs.team_total||[]).length?bs.team_total.slice(0,4).join(', '):(p.team||[]).length?p.team.slice(0,4).map(x=>x.name.split(' ')[0]).join(', '):'',rep.hours?('Hours set from '+(rep.hours_source==='google'?'Google':'your website')):(p.hours_text||'')].filter(Boolean).join(' · ')||'Add them in Team');
   sub('l-brand',[p.positioning,p.tone].filter(Boolean).join(' · ')||'Warm and professional');
   const fp=d.fill_plan;
   sub('l-plan',fp&&fp.headline?(fp.headline+(fp.campaigns?' '+fp.campaigns+' campaigns scheduled'+(fp.projected_bookings?' · ~'+fp.projected_bookings+' bookings':'')+'.':'')):(p.marketing&&p.marketing.first_campaign?p.marketing.first_campaign.message:'Ready when you are'));
@@ -974,6 +976,7 @@ function skipLearn(){
         S.token=tok;S.slug=t.slug||'';S.salonName=t.name||S.salonName;S.fromApp=true;
         if(t.website_url) setTimeout(()=>{const el=document.getElementById('learnSite');if(el&&!el.value)el.value=t.website_url;},0);
         if(t.location) S.location=t.location;
+        if(t.booking_url&&!/loladesk\.com/i.test(t.booking_url)) setTimeout(()=>{const el=document.getElementById('learnBook');if(el&&!el.value)el.value=t.booking_url;},0);
         if(t.gmb_url) setTimeout(()=>{const el=document.getElementById('learnMaps');if(el&&!el.value)el.value=t.gmb_url;},0);
         document.querySelectorAll('#learnDone .btn-p').forEach(b=>{b.setAttribute('onclick',"location.href='/dashboard'");b.textContent='Back to LolaDesk';});
         document.querySelectorAll('#learnForm .btn-g').forEach(b=>{b.setAttribute('onclick',"location.href='/dashboard'");b.textContent='Cancel';});

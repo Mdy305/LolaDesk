@@ -82,6 +82,11 @@ export default async function handler(req, res){
     if(input.persona?.persona) tenantPatch.persona = input.persona.persona;
     if(Object.keys(tenantPatch).length) await client.from('tenants').update(tenantPatch).eq('id', tenant.id);
 
+    // A booking link given in onboarding brings the salon's menu, team and real open times with it, on its own.
+    if(tenantPatch.booking_url && tenantPatch.booking_url !== tenant.booking_url){
+      try{ const { autoSync } = await import('./lib/menu-sync.js'); const { afterResponse } = await import('./lib/booking-outbox.js'); afterResponse(autoSync(client, tenant.id)); }catch(_){}
+    }
+
     const j = await journey(client, { ...tenant, ...tenantPatch });
     return res.status(200).json({ ok:true, tenant_id:tenant.id, onboarding:result.data, ...j });
   }catch(error){

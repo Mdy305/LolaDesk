@@ -3,21 +3,13 @@ import {
   getStaffSchedules, getStaffTimeOff, getBlockedSlots, listBookings, listActiveHolds, createHoldAtomic
 } from './booking-repository.js';
 import { dayBoundsUtc, localWeekday, zonedLocalToUtc } from './timezone.js';
+import { servicePhases } from './service-length.js';
 
 // Compare instants, not strings: Postgres returns "…14:00:00+00:00" while we
 // build "…14:00:00.000Z", and as text those order wrongly at the same minute
 // (a slot ending exactly when the next booking starts looked like a clash).
 const ms=(v)=>typeof v==='number'?v:new Date(v).getTime();
 function overlap(aStart,aEnd,bStart,bEnd){ return ms(aStart) < ms(bEnd) && ms(bStart) < ms(aEnd); }
-
-function servicePhases(service, customDuration){
-  const a1=Math.max(0,Number(service?.active_duration_1_min ?? 0));
-  const p=Math.max(0,Number(service?.processing_duration_min ?? 0));
-  const a2=Math.max(0,Number(service?.active_duration_2_min ?? 0));
-  if(a1 || p || a2) return {active1:a1,processing:p,active2:a2,total:a1+p+a2};
-  const total=Math.max(15,Number(customDuration || service?.duration_minutes || 60));
-  return {active1:total,processing:0,active2:0,total};
-}
 
 function activeSegments(startIso, phases, allowProcessingOverlap){
   if(!allowProcessingOverlap || !phases.processing) return [[startIso,addMinutes(startIso,phases.total)]];

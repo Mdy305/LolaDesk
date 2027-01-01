@@ -34,6 +34,7 @@
  *       series_scope:'this'|'following', override, force}
  * POST {action:'status', booking_id, status}   confirmed|checked_in|in_progress|completed|no_show|cancelled
  */
+import { servicePhases } from './lib/service-length.js';
 import { randomUUID } from 'node:crypto';
 import { bearer, getUserFromToken } from './lib/auth.js';
 import { resolveTenantAccessForUser } from './lib/tenant-access.js';
@@ -80,12 +81,8 @@ export function localParts(iso, tz) {
   return { date: `${p.year}-${p.month}-${p.day}`, time: hhmm(min), min };
 }
 
-/** A service's real length (processing phases when present, else duration_minutes). */
-export function serviceMinutes(s) {
-  const a1 = Math.max(0, Number(s?.active_duration_1_min ?? 0)), p = Math.max(0, Number(s?.processing_duration_min ?? 0)), a2 = Math.max(0, Number(s?.active_duration_2_min ?? 0));
-  if (a1 || p || a2) return a1 + p + a2;
-  return Math.max(5, Number(s?.duration_minutes || 60));
-}
+/** A service's real length (lib/service-length.js). */
+export const serviceMinutes = (s) => servicePhases(s).total;
 
 /** Salon-local date+time → UTC instant (date/time win over starts_at). */
 function resolveStart(body, tz, prefix = '') {
@@ -452,11 +449,11 @@ export default async function handler(req, res) {
         created.push(booking);
         if (seq.length > 1) {
           for (const [i, s] of seq.entries()) {
-            const phased = Number(s.active_duration_1_min || 0) || Number(s.processing_duration_min || 0);
+            const ph = servicePhases(s);
             const { error: lineErr } = await c.from('booking_services').insert({ booking_id: booking.id, service_id: s.id, staff_id: staffId, sequence_no: i + 1,
-              active_duration_1_min: phased ? Number(s.active_duration_1_min || 0) : serviceMinutes(s),
-              processing_duration_min: phased ? Number(s.processing_duration_min || 0) : 0,
-              active_duration_2_min: phased ? Number(s.active_duration_2_min || 0) : 0, price: Number(s.price || 0) });
+              active_duration_1_min: ph.active1,
+              processing_duration_min: ph.processing,
+              active_duration_2_min: ph.active2, price: Number(s.price || 0) });
             if (lineErr) console.warn('[calendar-owner] booking_services', lineErr.message || lineErr);
           }
         }

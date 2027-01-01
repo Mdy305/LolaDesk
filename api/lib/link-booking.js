@@ -15,8 +15,10 @@ import { withStopLine } from './legal.js';
 
 export async function bookingMode(tenant, c = db()) {
   const url = String(tenant?.booking_url || '').trim();
-  let mode = 'loladesk';
-  try { const { data } = await c.from('booking_settings').select('metadata').eq('tenant_id', tenant.id).maybeSingle(); if (data?.metadata?.lola_booking === 'link') mode = 'link'; } catch (_) {}
+  // A Boulevard link and no choice made: Boulevard holds the calendar, so Lola books by link.
+  const { slugFrom } = await import('./connectors/boulevard-link.js');
+  let mode = slugFrom(url) ? 'link' : 'loladesk';
+  try { const { data } = await c.from('booking_settings').select('metadata').eq('tenant_id', tenant.id).maybeSingle(); if (['link', 'loladesk'].includes(data?.metadata?.lola_booking)) mode = data.metadata.lola_booking; } catch (_) {}
   return { link: mode === 'link' && /^https:\/\//i.test(url), url, mode };
 }
 
@@ -33,14 +35,15 @@ export async function setBookingMode(c, tenantId, mode) {
  * The booking step in link mode. Same inputs as book_appointment.
  * Returns what Lola says, and sends the text when we have the client's mobile.
  */
-export async function bookViaLink(tenant, body, { url, startsAt, service, durationMin, send } = {}) {
+export async function bookViaLink(tenant, body, { url, startsAt, service, durationMin, send, stylist = null, checked = false } = {}) {
   const tz = await salonTz(tenant.id);
-  const svcName = service?.name || body.service || 'your appointment';
+  const svcName = (service?.name || body.service || 'your appointment') + (stylist ? ` with ${stylist}` : '');
   const first = String(body.client_name || '').trim().split(/\s+/)[0] || '';
   if (!startsAt) return { speak: `Happy to set that up — what day and time would you like for ${svcName}?`, booked: false, needs_time: true };
 
   // Real availability first (it already includes the salon's own system through its calendar link / Zapier).
-  try {
+  // checked: the salon's own system was just asked — LolaDesk's calendar has nothing to add.
+  if (!checked) try {
     const av = await listAvailability({ tenant, date: startsAt, durationMin: durationMin || parseDurationMin(service?.duration, 60), service: svcName });
     const slots = (av?.slots || []).map((s) => new Date(s).toISOString());
     const want = new Date(startsAt).toISOString();

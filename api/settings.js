@@ -58,7 +58,7 @@ export default async function handler(req, res){
     if(patch.booking_url !== undefined){
       const b = normalizeBookingUrl(patch.booking_url);
       if(!b.ok) return res.status(400).json({ ok:false, error:b.error, field:'booking_url' });
-      patch.booking_url = b.value;
+      patch.booking_url = (await import('./lib/connectors/boulevard-link.js')).bookingPageFor(b.value);
     }
     // Report any posted fields we could not persist (e.g. the Settings page's
     // voice/capabilities/messaging toggles that have no backend column yet) so
@@ -67,6 +67,11 @@ export default async function handler(req, res){
     if(Object.keys(patch).length === 0) return res.status(400).json({ ok:false, error:'no fields to update', ignored });
 
     const updated = await updateTenantFields(tenant.id, patch);
+    // A new Boulevard booking link brings its menu, real lengths, prices and team with it.
+    if(patch.booking_url && patch.booking_url !== tenant.booking_url){
+      try{ const { autoSync } = await import('./lib/menu-sync.js'); const { afterResponse } = await import('./lib/booking-outbox.js');
+        afterResponse(autoSync(c, tenant.id)); }catch(_){}
+    }
     return res.status(200).json({ ok:true, saved:Object.keys(patch), ignored, tenant: updated });
   }catch(e){
     return res.status(500).json({ error:String(e&&e.message||e) });

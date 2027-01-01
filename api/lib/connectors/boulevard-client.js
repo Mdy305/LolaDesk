@@ -262,7 +262,7 @@ export async function updateAppointment() { throw new BoulevardError('unsupporte
 /**
  * Onboarding: the salon's real menu from Boulevard (read-only). Opens a cart the
  * way a booking does, so Boulevard's own menu decides what is bookable.
- * → { services: [{name, category, price, minutes}], team: [] }. Prices are dollars (to confirm live).
+ * → { services: [{name, category, price, minutes}], team: [] }. Boulevard's prices are cents; these are dollars.
  */
 export async function readMenu(creds) {
   let locationId = creds.locationId;
@@ -274,7 +274,7 @@ export async function readMenu(creds) {
   const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
   const services = cats.filter((c) => !c.disabled).flatMap((c) => (c.availableItems || [])
     .filter((i) => i && !i.disabled && (!i.__typename || /Bookable/.test(i.__typename)))
-    .map((i) => ({ name: String(i.name || '').slice(0, 120), category: c.name ? String(c.name).slice(0, 60) : null, price: num(i.listPriceRange?.min), minutes: num(i.listDurationRange?.min) })))
+    .map((i) => ({ name: String(i.name || '').slice(0, 120), category: c.name ? String(c.name).slice(0, 60) : null, price: num(i.listPriceRange?.min) ? num(i.listPriceRange.min) / 100 : null, minutes: num(i.listDurationRange?.min) })))
     .filter((s) => s.name);
   return { services: services.slice(0, 60), team: [] };
 }

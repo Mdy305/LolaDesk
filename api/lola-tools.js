@@ -234,7 +234,7 @@ function speakOffers(r, { service, askedTime, askedDay, stylist, tz }){
 // ── The salon's live booking system (Boulevard today; any connector with META.live): availability is
 // asked of that system and bookings are made + verified there — lib/live-booking.js. Same Lola, same words.
 async function liveFor(tenant){
-  try{ const { liveProviderFor } = await import('./lib/live-booking.js'); return await liveProviderFor(tenant.id); }catch(_){ return null; }
+  try{ const { liveProviderFor } = await import('./lib/live-booking.js'); return await liveProviderFor(tenant.id, tenant); }catch(_){ return null; }
 }
 function dateKeyIn(date, tz){
   return resolveDateKey(date, tz);
@@ -286,6 +286,15 @@ async function book_appointment_live(tenant, lp, body, who){
     if(r.error === 'taken'){
       const said = orList((r.offers || []).map((t) => spokenTime(t.startTime || t, tz)));
       return { booked: false, conflict: true, slots: (r.offers || []).map((t) => t.startTime || t), speak: said ? `That time was just taken in our book — I can do ${said} instead. Which works?` : `That day just filled up. Want me to look at the next day?` };
+    }
+    const byLink = lp.provider === 'boulevard_link';
+    if(r.error === 'link_required' || (byLink && ['unreachable', 'not_confirmed'].includes(r.error))){
+      // Open in the salon's system just now (or its page didn't answer): the client confirms on that booking page.
+      const { bookViaLink } = await import('./lib/link-booking.js');
+      const l = await bookViaLink(tenant, { ...body, client_name: who.name, client_phone: who.phone }, { url: tenant.booking_url, startsAt: wantAt, service: { name: r.service || service }, stylist: r.staffName || stylist || null, checked: r.error === 'link_required' });
+      if(l.conflict) return l;
+      await passToSalon(tenant, who, body);
+      return { ...l, booked: false, speak: `${l.speak}${/[.!?]$/.test(l.speak) ? " It's" : " — it's"} not booked until you confirm there.` };
     }
     if(r.error === 'card_required'){
       // The salon's system wants a card on file — Lola never takes card numbers by voice: she texts the salon's own booking page.

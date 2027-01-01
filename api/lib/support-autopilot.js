@@ -41,7 +41,7 @@ export function decide(raw, t) {
  * runSupportAutopilot(c, { llm, sendSms, sendEmail, now, limit, careNumber })
  *  → { looked, closed, answered, human, failed }
  */
-export async function runSupportAutopilot(c, { llm = defaultLlm, sendSms = null, sendEmail = null, now = new Date(), limit = 12, minAgeMs = 4 * 60e3, careNumber = null } = {}) {
+export async function runSupportAutopilot(c, { llm = defaultLlm, sendSms = null, sendEmail = null, sendWhatsApp = null, now = new Date(), limit = 12, minAgeMs = 4 * 60e3, careNumber = null } = {}) {
   const out = { looked: 0, closed: 0, answered: 0, human: 0, failed: 0 };
   const { data: rows } = await c.from('support_tickets').select('*').eq('status', 'open').order('created_at', { ascending: true }).limit(60);
   const todo = (rows || []).filter((t) => !t.admin_note?.startsWith?.('Lola:') && !(Array.isArray(t.replies) && t.replies.length) && now - Date.parse(t.created_at || 0) > minAgeMs).slice(0, limit);
@@ -57,6 +57,7 @@ export async function runSupportAutopilot(c, { llm = defaultLlm, sendSms = null,
       } else if (d.action === 'answer') {
         let via = null;
         if (t.channel === 'app') via = 'app';                                        // shown in the salon's own help list
+        else if (t.channel === 'whatsapp' && t.phone && sendWhatsApp && (await sendWhatsApp(t, d.reply).catch(() => null))?.sent) via = 'whatsapp';
         else if (t.email && sendEmail) via = (await sendEmail({ to: t.email, subject: 'LolaDesk support', text: d.reply }).catch(() => null)) ? 'email' : null;
         if (!via && t.phone && sendSms && careNumber && !(await careOptedOut(c, t.phone))) { const r = await sendSms({ from: careNumber, to: t.phone, text: d.reply, skipOptOut: true }).catch(() => null); if (r && !r.skipped && !r.failed) via = 'sms'; }
         if (!via) { Object.assign(patch, { admin_note: `Lola: drafted an answer but couldn't send it — "${d.reply}"` }); out.human++; }

@@ -210,7 +210,7 @@ async function handleAccountEvent(c, event) {
       if (t) {
         await logMoney(c, t.id, 'subscription_payment_failed', { session: obj.id });
         const { notifyOwner, keepLolaLink } = await enforce();
-        await notifyOwner(t, `LolaDesk: your payment for ${t.name || 'your salon'} didn't go through. Try another payment method here: ${keepLolaLink()}`, { subject: 'Your LolaDesk payment did not go through' });
+        await notifyOwner(t, `LolaDesk: your payment for ${t.name || 'your salon'} didn't go through. Try another payment method here: ${keepLolaLink()}`, { subject: 'Your LolaDesk payment did not go through', platform: true });
       }
       break;
     }
@@ -245,7 +245,7 @@ async function handleAccountEvent(c, event) {
         const end = obj.trial_end ? new Date(obj.trial_end * 1000) : null;
         const when = end ? end.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : 'in a few days';
         const { notifyOwner, keepLolaLink } = await enforce();
-        await notifyOwner(t, `Lola here. Your LolaDesk free trial ends ${when}; your card on file will be charged for your ${normalizePlan(t.plan) || 'starter'} plan then. Review or change your plan: ${keepLolaLink()}`, { subject: 'Your LolaDesk trial ends soon' });
+        await notifyOwner(t, `Lola here. Your LolaDesk free trial ends ${when}; your card on file will be charged for your ${normalizePlan(t.plan) || 'starter'} plan then. Review or change your plan: ${keepLolaLink()}`, { platform: true, subject: 'Your LolaDesk trial ends soon' });
       }
       break;
     }

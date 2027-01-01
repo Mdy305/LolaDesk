@@ -46,6 +46,15 @@ export const TEMPLATES = [
     sample: ['MMA Salon']
   }
 ];
+/** Only on LolaDesk's own WhatsApp account (platform-whatsapp.js): the team's answers to support requests. */
+export const PLATFORM_TEMPLATES = [
+  TEMPLATES.find((t) => t.name === 'owner_update'),
+  {
+    name: 'support_reply', category: 'UTILITY', language: LANGUAGE,
+    text: 'Hi {{1}}, LolaDesk support answered your request: {{2}} Reply to this message if you need anything else.',
+    sample: ['Sarah', 'Your texts are working again. We sent a test and it arrived.']
+  }
+];
 export const templateBody = (t) => ({ waba_id: null, name: t.name, category: t.category, language: t.language, components: [{ type: 'BODY', text: t.text, example: { body_text: [t.sample] } }] });
 
 const list = (p) => { const d = telnyxData(p); return Array.isArray(d) ? d : []; };
@@ -105,12 +114,12 @@ async function upsertTemplateRow(c, row) {
   if (error) { try { const { ensureMigrations, resetMigrations } = await import('./migrate.js'); resetMigrations(); await ensureMigrations(); } catch (_) {} ({ error } = await c.from('whatsapp_templates').upsert(r, { onConflict: 'waba_id,name,language' })); }
   return !error;
 }
-export async function ensureTemplates(c, { wabaId, tenantId = null }) {
+export async function ensureTemplates(c, { wabaId, tenantId = null, templates = TEMPLATES }) {
   const out = { created: [], existing: [], failed: [] };
   if (!wabaId) return out;
   let have = [];
   try { have = list(await telnyxRequest('/whatsapp/message_templates', { query: { waba_id: wabaId, 'page[size]': 250 }, timeoutMs: 10000 })); } catch (_) { have = []; }
-  for (const t of TEMPLATES) {
+  for (const t of templates) {
     const live = have.find((h) => h.name === t.name && (h.language || LANGUAGE) === t.language);
     if (live) {
       out.existing.push(t.name);
@@ -157,6 +166,26 @@ export async function syncTemplateStatuses(c) {
 async function markRequestDone(c, tenantId) {
   try { await c.from('tenant_channels').update({ status: 'done', updated_at: new Date().toISOString() }).eq('channel', 'whatsapp_request').eq('account_id', String(tenantId)); } catch (_) {}
 }
+/** LolaDesk's own line: its support number, or the one the operator picked. Never a salon's. */
+async function connectPlatform(c, n, { force = false } = {}) {
+  const { platformWhatsApp, savePlatformWhatsApp } = await import('./platform-whatsapp.js');
+  const prev = await platformWhatsApp(c);
+  if (!force && prev && prev.number === n.phone_number && prev.waba_id === n.waba_id && prev.ready) return { number: n.phone_number, settled: true };
+  const profile = await ensureOnMessagingProfile(c, n.phone_number);
+  const templates = await ensureTemplates(c, { wabaId: n.waba_id, templates: PLATFORM_TEMPLATES });
+  await savePlatformWhatsApp(c, { number: n.phone_number, waba_id: n.waba_id, name: n.waba_name || null, ready: !!profile.ok && !templates.failed.length, connected_at: prev?.number === n.phone_number ? prev.connected_at : new Date().toISOString() });
+  return { number: n.phone_number, messaging_profile: profile, templates };
+}
+/** Admin → Channels: "Use for LolaDesk" on a WhatsApp number no salon owns. */
+export async function choosePlatformNumber(c, phone) {
+  const want = normalizeE164(phone || '');
+  const [found, map] = await Promise.all([wabaNumbers(), salonNumberMap(c)]);
+  const n = matchNumbers(found.numbers, map).find((x) => x.phone_number === want);
+  if (!n) return { ok: false, error: 'That number isn’t on a WhatsApp Business Account in Telnyx yet.' };
+  if (n.tenant_id || n.conflict) return { ok: false, error: 'A salon uses that number. LolaDesk needs one of its own.' };
+  return { ok: true, ...(await connectPlatform(c, n, { force: true })) };
+}
+
 /** (a)+(b)+(c)+(d): every WABA number → its one salon. tenantId limits it to one salon. */
 export async function syncWhatsApp(c, { tenantId = null, createTemplates = true, force = false } = {}) {
   const res = { ok: true, matched: [], unmatched: [], conflicts: [], errors: [] };
@@ -164,7 +193,17 @@ export async function syncWhatsApp(c, { tenantId = null, createTemplates = true,
   try { found = await wabaNumbers(); } catch (e) { return { ...res, ok: false, error: String(e?.message || e).slice(0, 200) }; }
   const map = await salonNumberMap(c, tenantId);
   const rows = matchNumbers(found.numbers, map);
+  let own = null;
+  if (!tenantId) {
+    const { platformWhatsApp } = await import('./platform-whatsapp.js');
+    const { careState } = await import('./customer-care.js');
+    own = (await platformWhatsApp(c))?.number || normalizeE164((await careState(c))?.number || '') || null;
+  }
   for (const n of rows) {
+    if (own && n.phone_number === own && !n.tenant_id && !n.conflict) {
+      try { res.platform = await connectPlatform(c, n, { force }); } catch (e) { res.errors.push({ phone_number: n.phone_number, error: String(e?.message || e).slice(0, 160) }); }
+      continue;
+    }
     if (n.conflict) { res.conflicts.push({ phone_number: n.phone_number, tenants: n.conflict }); continue; }
     if (!n.tenant_id) { if (!tenantId) res.unmatched.push({ phone_number: n.phone_number, waba_id: n.waba_id }); continue; }
     const now = new Date().toISOString();

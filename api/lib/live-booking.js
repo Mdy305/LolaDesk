@@ -21,7 +21,7 @@
 import { getTenantIntegrations } from './db.js';
 
 /** The salon's live booking system, if it has one connected: { provider, name, integration, connector }. */
-export async function liveProviderFor(tenantId) {
+export async function liveProviderFor(tenantId, tenant = null) {
   if (!tenantId) return null;
   let rows = [];
   try { rows = await getTenantIntegrations(tenantId); } catch (_) { return null; }
@@ -35,7 +35,23 @@ export async function liveProviderFor(tenantId) {
       return { provider: integration.provider, name: connector.META.name || integration.provider, integration, connector };
     }
   }
-  return null;
+  return linkProvider(tenantId, tenant);
+}
+
+/** No connected account, but the salon's booking link is its Boulevard page: real open times come from there. */
+async function linkProvider(tenantId, tenant) {
+  try {
+    const { db } = await import('./db.js');
+    let url = tenant?.booking_url;
+    if (url === undefined) url = (await db()?.from('tenants').select('booking_url').eq('id', tenantId).maybeSingle())?.data?.booking_url;
+    const link = await import('./connectors/boulevard-link.js');
+    if (!link.slugFrom(url)) return null;
+    // "Book it in LolaDesk's calendar", chosen by the owner, stays their choice.
+    const { data } = await db().from('booking_settings').select('metadata').eq('tenant_id', tenantId).maybeSingle();
+    if (data?.metadata?.lola_booking === 'loladesk') return null;
+    const integration = { provider: link.PROVIDER, tenant_id: tenantId, metadata: { url } };
+    return (await link.liveReady(integration)) ? { provider: link.PROVIDER, name: link.META.name, integration, connector: link } : null;
+  } catch (_) { return null; }
 }
 
 export async function liveCheck(lp, args) {
@@ -55,7 +71,8 @@ export async function liveBook(lp, payload) {
     const error = code === 'conflict' || /conflict|taken|unavailable/i.test(String(e?.message)) ? 'taken'
       : code === 'card_required' ? 'card_required'
       : code === 'service_not_found' ? 'service_not_found'
+      : code === 'link_required' ? 'link_required'
       : (code === 'timeout' || code === 'network' || code === 'auth' || code === 'square_auth' || code === 'plan_required') ? 'unreachable' : 'not_confirmed';
-    return { ok: false, error, offers: e?.offers || [], menu: e?.menu || [], message: String(e?.message || e).slice(0, 200) };
+    return { ok: false, error, offers: e?.offers || [], menu: e?.menu || [], service: e?.service || null, staffName: e?.staffName || null, message: String(e?.message || e).slice(0, 200) };
   }
 }

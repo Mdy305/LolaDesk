@@ -222,7 +222,8 @@ export async function provisionCare(c, { phone_number = null, area_code = '305',
 /** Public, safe-to-show support contact. */
 export async function publicCare(c) {
   const s = await careState(c);
-  return { number: s?.number || null, email: SUPPORT_EMAIL, agent_id: s?.assistant_id || null };
+  const { platformWhatsApp } = await import('./platform-whatsapp.js');
+  return { number: s?.number || null, email: SUPPORT_EMAIL, agent_id: s?.assistant_id || null, whatsapp: (await platformWhatsApp(c))?.number || null };
 }
 
 export async function recordTicket(c, t = {}, { notify } = {}) {
@@ -278,9 +279,12 @@ export async function careReply(text) {
  * A text to the LolaDesk support number. Returns null when `to` isn't the
  * support line (so the salon routing carries on), else { reply, handled }.
  */
-export async function handleCareText(c, { to, from, text }, { send, notify } = {}) {
-  const s = await careState(c);
-  if (!s?.number || normalizeE164(to) !== normalizeE164(s.number)) return null;
+export async function handleCareText(c, { to, from, text, channel = 'sms' }, { send, notify } = {}) {
+  const { platformWhatsApp } = await import('./platform-whatsapp.js');
+  const [care, wa] = await Promise.all([careState(c), platformWhatsApp(c)]);
+  const line = [care?.number, wa?.number].map((x) => normalizeE164(x || '')).find((x) => x && x === normalizeE164(to));
+  if (!line) return null;
+  const s = { number: line };
   const out = async (msg) => { try { await send({ from: s.number, to: from, text: msg, skipOptOut: true }); } catch (_) {} };
   const list = await optOuts(c);
   if (STOP.test(text)) {
@@ -300,6 +304,9 @@ export async function handleCareText(c, { to, from, text }, { send, notify } = {
   }
   const reply = await careReply(text);
   await out(reply);
-  await recordTicket(c, { phone: from, text, channel: 'sms' }, { notify });
+  // A salon owner writing from their own cell: the team sees which salon it is.
+  const { getTenantByOperatorPhone } = await import('./db.js');
+  const t = await Promise.resolve(getTenantByOperatorPhone(from)).catch(() => null);
+  await recordTicket(c, { phone: from, text, channel, ...(t?.id ? { tenant_id: t.id, business: t.name, name: t.owner_name, email: t.owner_email } : {}) }, { notify });
   return { handled: 'care_text', reply };
 }
