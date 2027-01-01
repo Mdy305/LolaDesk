@@ -31,6 +31,9 @@ function isOwnBookingPage(u) {
   return (host === base || host === 'loladesk.com') && /^\/book(\.html)?\/?$/.test(u.pathname);
 }
 
+/** True when the link is this platform's own booking page (so the salon has no link of its own). */
+export function isOwnLink(url) { try { return isOwnBookingPage(new URL(String(url || '').trim())); } catch { return false; } }
+
 /** Where this salon's clients book. Always a working https link for a real tenant. */
 export function bookingLinkFor(tenant) {
   const own = String(tenant?.booking_url || '').trim();

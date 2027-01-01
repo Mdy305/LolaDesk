@@ -21,9 +21,18 @@ const UA = 'Mozilla/5.0 (compatible; BookingSync/1.0)';
 export function slugFrom(url) {
   try {
     const u = new URL(String(url || '').trim());
-    if (u.protocol !== 'https:' || !/^(www\.)?joinblvd\.com$/i.test(u.hostname)) return null;
+    if (u.protocol !== 'https:') return null;
+    // Salons' websites link the client sign-in page (blvd.app/@salon/login) as often as the booking page itself.
+    if (/^(www\.)?blvd\.app$/i.test(u.hostname)) return (u.pathname.match(/^\/@([A-Za-z0-9_-]{1,80})(\/|$)/) || [])[1] || null;
+    if (!/^(www\.)?joinblvd\.com$/i.test(u.hostname)) return null;
     return (u.pathname.match(/^\/b\/([A-Za-z0-9_-]{1,80})(\/|$)/) || [])[1] || null;
   } catch { return null; }
+}
+
+/** The page clients book on, whichever Boulevard link the salon gave. Other links come back as they are. */
+export function bookingPageFor(url) {
+  const slug = slugFrom(url);
+  return slug && /blvd\.app$/i.test(new URL(String(url).trim()).hostname) ? `${ORIGIN}/b/${slug}/widget` : url;
 }
 
 async function get(url, init = {}) {

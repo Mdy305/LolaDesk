@@ -10,6 +10,8 @@ import { bearer, getUserFromToken } from '../lib/auth.js';
 import { resolveTenantForUser } from '../lib/tenant-access.js';
 import { db } from '../lib/db.js';
 import { learnBusiness } from '../lib/business-learn.js';
+import { normalizeBookingUrl, isOwnLink } from '../lib/booking-link.js';
+import { bookingPageFor } from '../lib/connectors/boulevard-link.js';
 import { forgetTenant } from '../lib/owner-awareness.js';
 import { buildFillPlan, planSummary } from '../lib/fill-plan.js';
 import { growthBrief } from '../lib/growth-brief.js';
@@ -28,13 +30,20 @@ export default async function handler(req, res) {
     if (!c) return res.status(503).json({ ok: false, error: 'database not configured' });
     let body = req.body || {};
     if (typeof body === 'string') { try { body = JSON.parse(body || '{}'); } catch { body = {}; } }
+    // The booking link the owner typed is the salon's booking link, whatever system it's on.
+    const typed = normalizeBookingUrl(String(body.booking_link || body.booking || '').trim().slice(0, 300));
+    if (typed.ok && typed.value && (!tenant.booking_url || isOwnLink(tenant.booking_url))) {
+      const url = bookingPageFor(typed.value);
+      const { error } = await c.from('tenants').update({ booking_url: url }).eq('id', tenant.id);
+      if (!error) tenant.booking_url = url;
+    }
     const out = await learnBusiness(c, tenant, {
       website: String(body.website || '').trim().slice(0, 300),
       notes: String(body.notes || '').slice(0, 20000),
       instagram: String(body.instagram || '').trim().slice(0, 80),
       city: String(body.city || '').trim().slice(0, 120),
       maps_url: String(body.maps_url || body.google_maps || '').trim().slice(0, 600),
-      booking_link: String(body.booking_link || body.booking || '').trim().slice(0, 300),
+      booking_link: typed.ok ? typed.value || '' : '',
     });
     // Right after learning the salon, Lola drafts her 30-day plan to fill the chairs.
     if (out.ok) {

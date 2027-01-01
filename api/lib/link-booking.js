@@ -15,8 +15,10 @@ import { withStopLine } from './legal.js';
 
 export async function bookingMode(tenant, c = db()) {
   const url = String(tenant?.booking_url || '').trim();
-  let mode = 'loladesk';
-  try { const { data } = await c.from('booking_settings').select('metadata').eq('tenant_id', tenant.id).maybeSingle(); if (data?.metadata?.lola_booking === 'link') mode = 'link'; } catch (_) {}
+  // A Boulevard link and no choice made: Boulevard holds the calendar, so Lola books by link.
+  const { slugFrom } = await import('./connectors/boulevard-link.js');
+  let mode = slugFrom(url) ? 'link' : 'loladesk';
+  try { const { data } = await c.from('booking_settings').select('metadata').eq('tenant_id', tenant.id).maybeSingle(); if (['link', 'loladesk'].includes(data?.metadata?.lola_booking)) mode = data.metadata.lola_booking; } catch (_) {}
   return { link: mode === 'link' && /^https:\/\//i.test(url), url, mode };
 }
 

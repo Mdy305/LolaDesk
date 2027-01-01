@@ -696,22 +696,24 @@ const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
 export function learnedSay(profile, report, source = {}) {
   const bits = [];
   const priced = profile.services.map(s => s.price).filter(Boolean);
-  if (profile.services.length) bits.push(`${profile.services.length} service${profile.services.length === 1 ? '' : 's'}${priced.length > 1 ? ` from ${money(Math.min(...priced))} to ${money(Math.max(...priced))}` : ''}`);
+  // Synced from their booking system: that's the menu and team she reports, not the website's version.
+  const synced = !!source.booking_synced;
+  if (profile.services.length && !synced) bits.push(`${profile.services.length} service${profile.services.length === 1 ? '' : 's'}${priced.length > 1 ? ` from ${money(Math.min(...priced))} to ${money(Math.max(...priced))}` : ''}`);
   if (report.hours) bits.push(`your opening hours (from ${report.hours_source === 'google' ? 'Google' : 'your website'} — they're now your booking hours)`);
   else if (profile.hours_text) bits.push('your hours');
-  if (profile.team.length) bits.push(`your team (${profile.team.slice(0, 3).map(t => t.name.split(' ')[0]).join(', ')}${profile.team.length > 3 ? '…' : ''})`);
+  if (profile.team.length && !synced) bits.push(`your team (${profile.team.slice(0, 3).map(t => t.name.split(' ')[0]).join(', ')}${profile.team.length > 3 ? '…' : ''})`);
   if (profile.faq.length) bits.push(`${profile.faq.length} common question${profile.faq.length === 1 ? '' : 's'}`);
   const place = source.google?.place;
   const from = source.website ? `I read ${source.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}${place ? ' and your Google Maps listing' : ''}`
     : place ? 'I read your Google Maps listing' : 'I read your menu';
   if (report.failed) return { say: `${from}, but saving it failed, so I saved nothing — your setup is exactly as it was. Say “learn my website” to try again.`, suggestions: ['Learn my website'] };
-  let say = bits.length ? `${from} and learned ${bits.length > 1 ? bits.slice(0, -1).join(', ') + ' and ' + bits.at(-1) : bits[0]}.` : `${from}, but couldn't find services or prices. Paste your menu and I'll learn it.`;
+  let say = !bits.length && synced ? `${from}.` : bits.length ? `${from} and learned ${bits.length > 1 ? bits.slice(0, -1).join(', ') + ' and ' + bits.at(-1) : bits[0]}.` : `${from}, but couldn't find services or prices. Paste your menu and I'll learn it.`;
   if (place?.rating) {
     const rank = mapRank(place, source.google.competitors || []);
     say += ` On Google Maps you're ${place.rating.toFixed(1)}★ from ${place.reviews_count.toLocaleString('en-US')} reviews${rank ? ` — #${rank.rank} of ${rank.of} salons around you` : ''}.`;
     if (report.reviews_on) say += ' I turned on Google review requests: every happy client gets your review link after their visit.';
   }
-  if (source.links?.booking_system) say += ` I see your clients book in ${source.links.booking_system} — connect it in Settings → Booking and I'll book straight into it.`;
+  if (source.links?.booking_system && !source.booking_synced) say += ` I see your clients book in ${source.links.booking_system} — connect it in Settings → Booking and I'll book straight into it.`;
   if (report.needs_price?.length) say += ` Your website doesn't show prices for ${report.needs_price.length === 1 ? report.needs_price[0].name : report.needs_price.length + ' services'} — add ${report.needs_price.length === 1 ? 'it' : 'them'} below and I can quote and book ${report.needs_price.length === 1 ? 'it' : 'them'}.`;
   if (profile.tone || profile.positioning) say += ` I'll sound like your brand: ${String(profile.tone || profile.positioning).toLowerCase().replace(/\.$/, '')}.`;
   const fc = profile.marketing.first_campaign;
@@ -727,6 +729,7 @@ export function learnedSay(profile, report, source = {}) {
 /** One call: read → understand → write. */
 export async function learnBusiness(c, tenant, { website, notes, instagram, city, maps_url, booking_link, llm } = {}) {
   const source = { website: null, notes: null, instagram: null, maps_url: null, google: null, instagram_profile: null, booking: null };
+  const learnStarted = Date.now() - 2000;
   // A booking link the owner typed loads in parallel with the website; one found on the website is read after it.
   const typedBooking = booking_link && String(booking_link).trim() ? readBookingPage(String(booking_link).trim().slice(0, 300)) : null;
   const chunks = [];
@@ -787,7 +790,11 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   const storeDocs = [...siteDocs, ...docs];
   if (source.instagram_profile?.read) storeDocs.push({ kind: 'instagram_profile', url: source.instagram ? `https://www.instagram.com/${source.instagram}` : null, text: `@${source.instagram_profile.handle} · ${source.instagram_profile.followers ?? '?'} followers · ${source.instagram_profile.posts ?? '?'} posts` });
   if (city) storeDocs.push({ kind: 'location', text: String(city).slice(0, 120) });
-  if (!chunks.length || (!source.website && !source.notes && !source.google?.ok && !connectedMenu)) {
+  const link = source.links?.booking || (booking_link ? String(booking_link).trim() : null);
+  if (!chunks.length || (!source.website && !source.notes && !source.google?.ok && !connectedMenu && !source.booking?.readable)) {
+    // A Boulevard booking link alone is enough: her menu, prices, lengths and team all come from there.
+    const only = await syncBooking(c, tenant, link, null);
+    if (only?.ok) return { ok: true, used_brain: false, read_error: readError, source, profile: cleanProfile({}), report: { services_added: only.added.length, team_added: only.team_added.length, notes: [] }, booking_sync: only, say: only.say, suggestions: ['Catch me up on today'], sources: null };
     // Keep the Maps link even when it can't be read yet — the growth plan reads it later.
     if (source.maps_url && !tenant.gmb_url) { try { await c.from('tenants').update({ gmb_url: source.maps_url }).eq('id', tenant.id); } catch (_) {} }
     const mapsMiss = source.maps_url && !source.google?.ok
@@ -817,6 +824,26 @@ export async function learnBusiness(c, tenant, { website, notes, instagram, city
   const profile = cleanProfile(raw);
   if (!profile.city && city) profile.city = String(city).slice(0, 80);
   const report = await applyProfile(c, tenant, profile, { source });
-  const { say, suggestions } = learnedSay(profile, report, source);
-  return { ok: !report.failed, ...(report.failed ? { error: 'save_failed_nothing_written' } : {}), used_brain: usedBrain, read_error: readError, source, profile, report, say, suggestions, sources: stored };
+  // The salon's Boulevard, when it has one, has the last word on services, lengths, prices and stylists.
+  const synced = report.failed ? null : await syncBooking(c, tenant, link, learnStarted);
+  if (synced?.ok) {
+    source.booking_synced = true;
+    const gone = new Set((synced.hidden_ids || []));
+    if (report.needs_price) { const { data: left } = await q(c.from('services').select('id,price').eq('tenant_id', tenant.id)); const unpriced = new Set((left || []).filter((x) => !Number(x.price) && !gone.has(x.id)).map((x) => x.id)); report.needs_price = report.needs_price.filter((x) => unpriced.has(x.id)); }
+  }
+  const learned = learnedSay(profile, report, source), suggestions = learned.suggestions;
+  const say = synced?.ok ? `${learned.say} ${synced.say}` : learned.say;
+  return { ok: !report.failed, ...(report.failed ? { error: 'save_failed_nothing_written' } : {}), used_brain: usedBrain, read_error: readError, source, profile, report, booking_sync: synced, say, suggestions, sources: stored };
+}
+
+/** The Boulevard link the owner gave or the website shows → synced now. Never throws, never blocks learning. */
+async function syncBooking(c, tenant, found, freshSince) {
+  try {
+    const { autoSync, syncSay } = await import('./menu-sync.js');
+    const { afterResponse } = await import('./booking-outbox.js');
+    const work = autoSync(c, tenant.id, { found, freshSince });
+    afterResponse(work);                                   // finishes even if the owner's page stops waiting
+    const r = await Promise.race([work, new Promise((z) => setTimeout(() => z(null), 15000))]);
+    return r ? { ...r, say: syncSay(r) } : null;
+  } catch (_) { return null; }
 }

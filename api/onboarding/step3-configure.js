@@ -68,6 +68,11 @@ export default async function handler(req, res){
     if(bookingUrl) onboardingPatch.booking = { booking_url: bookingUrl, platform };
     await client.from('tenant_onboarding').update(onboardingPatch).eq('tenant_id', tenant.id);
 
+    // The booking link brings the salon's menu, team and real open times with it, on its own.
+    if(bookingUrl && bookingUrl !== tenant.booking_url){
+      try{ const { autoSync } = await import('../lib/menu-sync.js'); const { afterResponse } = await import('../lib/booking-outbox.js'); afterResponse(autoSync(client, tenant.id)); }catch(_){}
+    }
+
     const t = tenantResult.data || { ...tenant, ...tenantPatch };
     const j = await journey(client, t);
     return res.status(200).json({

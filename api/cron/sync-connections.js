@@ -62,7 +62,7 @@ export default async function handler(req, res) {
   // Square: tokens renewed (every ≤7 days), permissions checked, stylists/services re-matched, revoked ones flagged.
   let square = null;
   try { const { squareDaily } = await import('../lib/square-care.js'); square = await squareDaily(client); } catch (e) { square = { error: String(e?.message || e) }; }
-  // Services, lengths, prices and stylists from salons' own booking links.
+  // Services, lengths, prices and stylists for every salon with a Boulevard booking link.
   let menus = null;
   try { const { syncLinkedMenus } = await import('../lib/menu-sync.js'); menus = await syncLinkedMenus(client); } catch (e) { menus = { error: String(e?.message || e) }; }
   const snapshot = await liveTelnyxSnapshot();
