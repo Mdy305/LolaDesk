@@ -139,7 +139,8 @@ export async function runTrialReminders(c, { now = new Date() } = {}) {
         : `I'm ready on your line whenever clients call.`;
       const when = daysLeft === 1 ? 'tomorrow' : 'in 3 days';
       const body = `Lola here. Your LolaDesk trial ends ${when}. ${proof} Keep me working: ${keepLolaLink()}`;
-      const r = await sendSms({ tenant: t, to, body });
+      const wa = await platformNotice(t, to, body);
+      const r = wa.sent ? wa : await sendSms({ tenant: t, to, body });
       if (r && !r.skipped && !r.error) {
         await setMem(c, t.id, key, { at: now.toISOString() });
         out.push({ tenant: t.id, sent: daysLeft });
@@ -149,20 +150,30 @@ export async function runTrialReminders(c, { now = new Date() } = {}) {
   return out;
 }
 
+async function platformNotice(tenant, to, text) {
+  try {
+    const { sendPlatformWhatsApp } = await import('./platform-whatsapp.js');
+    const { db } = await import('./db.js');
+    return await sendPlatformWhatsApp(db(), { to, text, name: tenant.name });
+  } catch (_) { return { sent: false }; }
+}
+
 /**
  * Tell the salon owner something about their account — a text from the salon
  * line to the owner's cell, plus an email to the owner. Never throws.
  * → { texted, emailed }
  */
-export async function notifyOwner(tenant, text, { subject = 'Your LolaDesk account', sms = true, email = true } = {}) {
+export async function notifyOwner(tenant, text, { subject = 'Your LolaDesk account', sms = true, email = true, platform = false } = {}) {
   const out = { texted: false, emailed: false };
   if (!tenant?.id || !text) return out;
   if (sms) {
     try {
       const to = ownerPhone(tenant);
       if (to) {
+        // platform: news from LolaDesk itself (payment, trial, number) comes from LolaDesk's own WhatsApp.
+        if (platform) { const r = await platformNotice(tenant, to, text); if (r.sent) { out.texted = true; out.whatsapp = true; } }
         // WhatsApp first when the salon has it (no 10DLC wait, no carrier filtering); SMS is the backup.
-        try {
+        if (!out.texted) try {
           const { sendOwnerWhatsApp } = await import('./whatsapp-setup.js');
           const { db } = await import('./db.js');
           const wa = await sendOwnerWhatsApp(db(), tenant, to, text);

@@ -196,14 +196,14 @@ ok(T.tenants.find((t) => t.id === TID).whatsapp_enabled === true && !T.tenants.f
 const patch = telnyx.find((t) => t.method === 'PATCH' && /\/phone_numbers\/pn-0100\/messaging$/.test(t.path));
 ok(telnyx.some((t) => t.path === '/whatsapp/phone_numbers' && t.query.waba_id === 'waba-uuid-1') && patch && patch.body.messaging_profile_id === 'mp-lola', 'the number is listed via the documented endpoint and put on LolaDesk’s messaging profile');
 const posts = telnyx.filter((t) => t.path === '/whatsapp/message_templates' && t.method === 'POST');
-const docOk = posts.length === 3 && posts.every((p) => {
+const docOk = posts.length === 4 && posts.every((p) => {
   const b = p.body; const comp = b.components[0];
   const vars = (comp.text.match(/\{\{\d+\}\}/g) || []).length;
   return b.waba_id === 'waba-uuid-1' && /^[a-z_]+$/.test(b.name) && b.category === 'UTILITY' && b.language === 'en_US' && comp.type === 'BODY' && Array.isArray(comp.example?.body_text?.[0]) && comp.example.body_text[0].length === vars && vars > 0 && Object.keys(b).sort().join(',') === 'category,components,language,name,waba_id';
 });
-ok(docOk && posts.map((p) => p.body.name).sort().join(',') === 'appointment_reminder,booking_confirmation,missed_call_followup', 'template creation is exactly the documented request (waba_id, name, UTILITY, en_US, BODY + realistic samples)');
-ok(T.whatsapp_templates.length === 3 && T.whatsapp_templates.every((t) => t.status === 'PENDING' && t.waba_id === 'waba-uuid-1'), 'the templates are tracked (pending Meta)');
-ok(T.usage_events.filter((u) => u.kind === 'cost_whatsapp_template' && u.tenant_id === TID).length === 3, 'the platform cost is recorded for the admin’s margins');
+ok(docOk && posts.map((p) => p.body.name).sort().join(',') === 'appointment_reminder,booking_confirmation,missed_call_followup,owner_update', 'template creation is exactly the documented request (waba_id, name, UTILITY, en_US, BODY + realistic samples)');
+ok(T.whatsapp_templates.length === 4 && T.whatsapp_templates.every((t) => t.status === 'PENDING' && t.waba_id === 'waba-uuid-1'), 'the templates are tracked (pending Meta)');
+ok(T.usage_events.filter((u) => u.kind === 'cost_whatsapp_template' && u.tenant_id === TID).length === 4, 'the platform cost is recorded for the admin’s margins');
 s = await wa.syncWhatsApp(db());
 ok(T.tenant_channels.find((x) => x.channel === 'whatsapp' && x.account_id === '+17865550199')?.tenant_id === OTHER && s.unmatched.some((u) => u.phone_number === '+19995550000') && !T.tenant_channels.some((x) => x.account_id === '+19995550000'), 'the full sweep gives Glow Spa its own number; an unknown number goes to no one');
 T.tenant_numbers.push({ tenant_id: OTHER, phone_number: '+19995550000', status: 'active' }, { tenant_id: TID, phone_number: '+19995550000', status: 'active' });
@@ -212,7 +212,7 @@ ok(s.conflicts.some((x) => x.phone_number === '+19995550000') && !T.tenant_chann
 T.tenant_numbers = T.tenant_numbers.filter((x) => x.phone_number !== '+19995550000');
 liveTemplates = liveTemplates.map((t) => ({ ...t, status: 'APPROVED' }));
 const ts = await wa.syncTemplateStatuses(db());
-ok(ts.updated === 3 && T.whatsapp_templates.every((t) => t.status === 'APPROVED'), 'the nightly sync picks up Meta’s approvals');
+ok(ts.updated === 4 && T.whatsapp_templates.every((t) => t.status === 'APPROVED'), 'the nightly sync picks up Meta’s approvals');
 let ws = await wa.whatsappStatus(db(), T.tenants[0]);
 ok(ws.on && /WhatsApp is on for \(305\) 555-0100/.test(ws.say) && /Reminders go out on WhatsApp/.test(ws.say) && !/waba|telnyx|uuid/i.test(ws.say), 'the salon hears it in plain words: ' + ws.say);
 
@@ -286,7 +286,7 @@ T.tenant_channels.push({ tenant_id: 'ten-9', channel: 'whatsapp_request', accoun
 T.tenants.push({ id: 'ten-9', name: 'Nail Nook', phone_number: '+13055558888' });
 r = await run('admin/channels.js', { method: 'GET', headers: { authorization: 'Bearer boss' } });
 const glowRow = r.tenants?.find((x) => x.tenant.id === OTHER);
-ok(r.ok && glowRow.messenger[0].page_id === 'PAGE-OTHER' && glowRow.whatsapp[0].waba_id === 'waba-uuid-1' && glowRow.whatsapp[0].templates.length === 3 && r.pending_whatsapp.some((p) => p.tenant.name === 'Nail Nook' && /embedded signup/.test(p.portal_step)), 'admin sees Page ids, WABA, template statuses and pending requests with the exact portal step');
+ok(r.ok && glowRow.messenger[0].page_id === 'PAGE-OTHER' && glowRow.whatsapp[0].waba_id === 'waba-uuid-1' && glowRow.whatsapp[0].templates.length === 4 && r.pending_whatsapp.some((p) => p.tenant.name === 'Nail Nook' && /embedded signup/.test(p.portal_step)), 'admin sees Page ids, WABA, template statuses and pending requests with the exact portal step');
 
 // ── 11. UI ──
 const fsx = await import('node:fs');

@@ -47,7 +47,7 @@ export async function runReleaseNumbers(c, { now = new Date(), env = process.env
   const ports = await rows(c.from('tenant_number_ports').select('tenant_id,requested_phone_number,status').limit(10000));
   const ported = new Set(ports.filter((p) => String(p.status || '') === 'ported' || p.status === 'completed').map((p) => `${p.tenant_id}|${digits(p.requested_phone_number)}`));
 
-  if (!notify) notify = async (t, text) => { const m = await import('./billing-enforce.js'); return m.notifyOwner(t, text, { subject: 'Your LolaDesk number will be released' }); };
+  if (!notify) notify = async (t, text) => { const m = await import('./billing-enforce.js'); return m.notifyOwner(t, text, { subject: 'Your LolaDesk number will be released', platform: true }); };
   if (!invalidate) invalidate = async (n) => { try { const m = await import('./tenant-resolver.js'); m.invalidateRouting(n); } catch (_) {} };
 
   for (const t of tenants) {

@@ -29,13 +29,14 @@ export default async function handler(req, res) {
     try { body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); } catch (_) {}
     try {
       if (body.action === 'sync_whatsapp') return res.status(200).json({ ok: true, result: await wa.syncWhatsApp(c, { tenantId: body.tenant_id || null, force: true }) });
+      if (body.action === 'use_for_loladesk') { const r = await wa.choosePlatformNumber(c, body.phone_number); return res.status(r.ok ? 200 : 400).json(r); }
       if (body.action === 'sync_templates') return res.status(200).json({ ok: true, result: await wa.syncTemplateStatuses(c) });
       if (body.action === 'check_messenger') { const fb = await import('../lib/messenger-dm.js'); return res.status(200).json({ ok: true, result: await fb.checkMessengerPages(c) }); }
       if (body.action === 'resolve_request' && body.tenant_id) {
         await c.from('tenant_channels').update({ status: 'done', updated_at: new Date().toISOString() }).eq('channel', 'whatsapp_request').eq('account_id', String(body.tenant_id));
         return res.status(200).json({ ok: true });
       }
-      return res.status(400).json({ ok: false, error: 'action must be sync_whatsapp | sync_templates | check_messenger | resolve_request' });
+      return res.status(400).json({ ok: false, error: 'action must be sync_whatsapp | use_for_loladesk | sync_templates | check_messenger | resolve_request' });
     } catch (e) { return res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 300) }); }
   }
 
@@ -65,6 +66,7 @@ export default async function handler(req, res) {
     tenants: list,
     pending_whatsapp: list.filter((x) => x.whatsapp_request && x.whatsapp_request.status === 'pending').map((x) => ({ tenant: x.tenant, ...x.whatsapp_request })),
     templates: templates || [],
+    loladesk_whatsapp: await (await import('../lib/platform-whatsapp.js')).platformWhatsApp(c),
     waba,
     meta_setup: {
       instagram_webhook: appUrl() + '/api/instagram', messenger_webhook: appUrl() + '/api/messenger',

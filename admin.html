@@ -897,6 +897,7 @@ async function telecomAction(action, tenantId, btn){
 }
 
 // ── Channels (Instagram / Messenger / WhatsApp) ───────────────────
+let FREE_WA = [];   // WhatsApp numbers no salon owns, from the last sync
 async function loadChannels(){
   const wrap = document.getElementById('channelsState');
   try{
@@ -914,15 +915,19 @@ async function loadChannels(){
       const wa = t.whatsapp.map(x=>`${esc(x.phone_number)} · WABA ${esc(x.waba_id||'—')} · ${esc(x.status)} · quality ${esc(x.quality_rating||'—')}<br>${(x.templates||[]).map(tp=>esc(tp.name)+': '+esc(tp.status)).join(' · ')}`).join('<br>') + (t.whatsapp_request?'<br>request: '+esc(t.whatsapp_request.status):'');
       return `<tr><td><strong>${esc(t.tenant.name||'—')}</strong><br><span class="muted">${esc(t.tenant.phone_number||'')}</span></td><td>${ig||'—'}</td><td>${fb||'—'}</td><td>${wa||'—'}</td></tr>`;
     }).join('');
-    wrap.innerHTML = setup + pend + (rows ? `<table style="margin-top:12px"><thead><tr><th>Salon</th><th>Instagram</th><th>Messenger</th><th>WhatsApp</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="state">No salon has connected a channel yet.</div>');
+    const own = j.loladesk_whatsapp;
+    const tpls = own ? (j.templates||[]).filter(t=>t.waba_id===own.waba_id&&['owner_update','support_reply'].includes(t.name)).map(t=>esc(t.name)+': '+esc(t.status)).join(' · ') : '';
+    const mine = `<div class="state" style="text-align:left"><strong>LolaDesk’s own WhatsApp</strong> ${own?esc(own.number)+'<br><span class="muted">'+(tpls||'No templates yet')+'</span>':'<br><span class="muted">Not connected. Press Sync WhatsApp.</span>'}${FREE_WA.filter(n=>!own||n!==own.number).map(n=>`<br><button class="btn" style="margin-top:8px" onclick="channelAction('use_for_loladesk',this,{phone_number:'${esc(n)}'})">Use ${esc(n)} for LolaDesk</button>`).join('')}</div>`;
+    wrap.innerHTML = setup + mine + pend + (rows ? `<table style="margin-top:12px"><thead><tr><th>Salon</th><th>Instagram</th><th>Messenger</th><th>WhatsApp</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="state">No salon has connected a channel yet.</div>');
   }catch(e){ wrap.innerHTML = '<div class="state">Couldn\'t reach the channels API.</div>'; }
 }
-async function channelAction(action, btn){
+async function channelAction(action, btn, extra){
   if(btn){ btn.disabled = true; }
   try{
-    const r = await fetch('/api/admin/channels', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+token }, body: JSON.stringify({ action }) });
+    const r = await fetch('/api/admin/channels', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+token }, body: JSON.stringify({ action, ...(extra||{}) }) });
     const j = await r.json().catch(()=>({}));
     if(!j.ok) alert('Failed: ' + (j.error || r.status));
+    if(action === 'sync_whatsapp') FREE_WA = ((j.result||{}).unmatched||[]).map(x=>x.phone_number);
     await loadChannels();
   }catch(e){ alert('Couldn\'t reach the channels API.'); }
   finally{ if(btn) btn.disabled = false; }

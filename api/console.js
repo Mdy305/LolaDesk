@@ -212,8 +212,15 @@ async function ticketReply(c, user, b) {
   const text = String(b.message || '').trim().slice(0, 1200);
   if (!text) return { status: 400, body: { ok: false, error: 'Write a reply first.' } };
   const ch = await replyChannels(c);
+  // They wrote on WhatsApp → the answer goes back on WhatsApp; a text or email is the backup.
+  let viaWa = null;
+  if (t.channel === 'whatsapp' && t.phone && b.via !== 'email') {
+    const { sendPlatformWhatsApp } = await import('./lib/platform-whatsapp.js');
+    viaWa = await sendPlatformWhatsApp(c, { to: t.phone, text, name: String(t.name || '').split(' ')[0], template: 'support_reply' });
+  }
   const canSms = ch.sms && !!t.phone, canEmail = ch.email && !!t.email;
   let via = b.via === 'email' ? 'email' : b.via === 'sms' ? 'sms' : (canSms ? 'sms' : canEmail ? 'email' : null);
+  if (viaWa?.sent) via = 'whatsapp';
   if (!via || (via === 'sms' && !canSms) || (via === 'email' && !canEmail)) {
     const why = [];
     if (!t.phone) why.push('no phone number on this ticket'); else if (!ch.sms) why.push('the LolaDesk support line isn’t set up (Command → LolaDesk support line)');
@@ -221,7 +228,8 @@ async function ticketReply(c, user, b) {
     return { status: 400, body: { ok: false, error: `Can’t reply from here: ${why.join('; ')}.`, channels: ch } };
   }
   let sent = false, reason = null, to = null;
-  if (via === 'sms') {
+  if (via === 'whatsapp') { to = t.phone; sent = true; }
+  else if (via === 'sms') {
     to = t.phone;
     if (await careOptedOut(c, to)) return { status: 409, body: { ok: false, error: 'They texted STOP to the support line — reply by email or call them.' } };
     const r = await sendSMS({ from: ch.sms_from, to, text, skipOptOut: true }).catch((e) => ({ skipped: true, reason: String(e?.message || e) }));
