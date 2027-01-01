@@ -15,7 +15,7 @@ const NAME = 'MMA Salon – MCP TEST';
 const SERVER = 'LolaDesk MCP (TEST copy only)';
 const NAMES = TOOLS.map((t) => t.name);
 const sha = (x) => crypto.createHash('sha256').update(typeof x === 'string' ? x : JSON.stringify(x)).digest('hex');
-const redact = (x) => JSON.parse(JSON.stringify(x ?? null).replace(/([?&]k=)[^&"\\\s]+/g, '$1<redacted>').replace(/s_[0-9a-f-]{36}\.[\w-]{16}/gi, 's_<redacted>'));
+const redact = (x) => JSON.parse(JSON.stringify(x ?? null).replace(/([?&]k=)[^&"\\\s]+/g, '$1<redacted>').replace(/("name":"x-[\w-]*secret","value":")[^"]*/gi, '$1<redacted>').replace(/s_[0-9a-f-]{36}\.[\w-]{16}/gi, 's_<redacted>'));
 const A = (id) => '/ai/assistants/' + encodeURIComponent(id);
 const get = async (p, query) => d(await tx(p, { query, timeoutMs: 12000 }));
 const numbers = async () => (await get('/phone_numbers', { 'page[size]': 250 }) || []).map((n) => ({ number: n.phone_number, status: n.status, connection_id: n.connection_id, connection: n.connection_name }));
@@ -63,7 +63,7 @@ async function create(q) {
   const url = `${appUrl()}/api/mcp?k=${toolKey()}&salon=${salonRef(tenant)}&from={{telnyx_end_user_target}}&ch={{telnyx_conversation_channel}}`;
   const servers = await get('/ai/mcp_servers', { 'page[size]': 100 }) || [];
   let server = servers.find((s) => s.name === SERVER);
-  if (!server) { server = d(await tx('/ai/mcp_servers', { method: 'POST', body: { name: SERVER, type: 'http', url, allowed_tools: NAMES }, timeoutMs: 15000 })); steps.push('mcp server created'); }
+  if (!server) { server = d(await tx('/ai/mcp_servers', { method: 'POST', body: { name: SERVER, type: 'http', url, allowed_tools: NAMES, tool_timeout_ms: 8000 }, timeoutMs: 15000 })); steps.push('mcp server created'); }
 
   // 3. Configure the COPY: drop its own versions of the 16 tools (names must be unique), attach the server.
   const cur = await get(A(id));
@@ -71,9 +71,14 @@ async function create(q) {
   const keepTools = (cur.tools || []).filter((t) => t?.shared !== true && !mine.has(toolName(t))).map(({ shared, ...t }) => t);
   const sharedGone = new Set((cur.tools || []).filter((t) => t?.shared === true && mine.has(toolName(t))).map((t) => t.id || t.tool_id));
   const ids = attachedToolIds(cur);
-  const body = { name: NAME, tools: keepTools, mcp_servers: [{ id: server.id, allowed_tools: NAMES }],
+  // Same call settings as the source, but NEVER its voice app (that is what the salon numbers ring).
+  const { default_texml_app_id: srcApp, ...tel } = source.telephony_settings || {};
+  const own = cur.telephony_settings?.default_texml_app_id;
+  if (own && own === srcApp) throw new Error('the copy shares the source voice app; stopped before changing it');
+  const body = { name: NAME, enabled_features: ['telephony'], tools: keepTools, mcp_servers: [{ id: server.id, allowed_tools: NAMES }],
     dynamic_variables_webhook_url: variablesUrl() + '&to=' + encodeURIComponent(to),
-    telephony_settings: { ...(cur.telephony_settings || {}), supports_unauthenticated_web_calls: true } };
+    telephony_settings: { ...tel, ...(own ? { default_texml_app_id: own } : {}), supports_unauthenticated_web_calls: true } };
+  if (q.flow === 'clear') body.conversation_flow = null;
   if (ids) body.tool_ids = ids.filter((x) => !sharedGone.has(x));
   await tx(A(id), { method: 'POST', body, timeoutMs: 20000 });
   steps.push('copy configured');
@@ -85,11 +90,20 @@ async function create(q) {
     source_unchanged: before.src === stable(await get(A(src))), numbers_unchanged: before.numbers === sha(await numbers()) };
 }
 
+// A text chat with the COPY only, to prove the tools answer.
+async function chat(q) {
+  const copy = (await get('/ai/assistants', { 'page[size]': 100 }) || []).find((a) => a.name === NAME);
+  if (!copy) throw new Error('no copy yet');
+  const conv = q.conv || d(await tx('/ai/conversations', { method: 'POST', body: { name: 'MCP TEST check', metadata: {} } })).id;
+  const reply = await tx(A(copy.id) + '/chat', { method: 'POST', body: { content: String(q.msg || 'What services do you offer?'), conversation_id: conv }, timeoutMs: 45000 });
+  return redact({ conv, reply, messages: await get('/ai/conversations/' + encodeURIComponent(conv) + '/messages', { 'page[size]': 30 }).catch((e) => String(e.message)) });
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (process.env.VERCEL_ENV !== 'preview') return res.status(404).end();
   const q = req.query || {};
   if (sha(String(q.t || '')) !== CODE) return res.status(404).end();
-  try { return res.status(200).json(q.do === 'create' ? await create(q) : await inspect(q)); }
+  try { return res.status(200).json(q.do === 'create' ? await create(q) : q.do === 'chat' ? await chat(q) : await inspect(q)); }
   catch (e) { return res.status(500).json({ error: redact(String(e?.message || e)), details: redact(e?.details || null) }); }
 }
