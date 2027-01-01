@@ -267,6 +267,11 @@ async function setOptOuts(c, list) {
   try { await c.from('platform_settings').upsert({ key: 'customer_care_opt_outs', value: list.slice(-5000), updated_at: new Date().toISOString() }, { onConflict: 'key' }); } catch (_) {}
 }
 
+/** What a salon's own Lola needs to help with LolaDesk itself, on LolaDesk's line. */
+export function ownerHelpFacts() {
+  return `You are answering on LolaDesk's own line, so questions about LolaDesk itself are yours too. Answer them from these facts and never invent a feature, price or date.\n${PRODUCT_FACTS}\nIf it needs a person from LolaDesk, do not say you passed it on. Say: "Tell me 'tell support' and what's wrong, and I'll send it to the LolaDesk team."`;
+}
+
 export async function careReply(text) {
   const r = await chat({
     system: careInstructions() + '\n\nYou are answering by TEXT MESSAGE: reply in under 300 characters, plain text, no lists. If the person needs the team, say you have passed it on and they will hear back within one business day.',
@@ -279,15 +284,17 @@ export async function careReply(text) {
  * A text to the LolaDesk support number. Returns null when `to` isn't the
  * support line (so the salon routing carries on), else { reply, handled }.
  */
-export async function handleCareText(c, { to, from, text, channel = 'sms' }, { send, notify } = {}) {
+export async function handleCareText(c, { to, from, text, channel = 'sms' }, { send, notify, owner = null } = {}) {
   const { platformWhatsApp } = await import('./platform-whatsapp.js');
   const [care, wa] = await Promise.all([careState(c), platformWhatsApp(c)]);
   const line = [care?.number, wa?.number].map((x) => normalizeE164(x || '')).find((x) => x && x === normalizeE164(to));
   if (!line) return null;
   const s = { number: line };
   const out = async (msg) => { try { await send({ from: s.number, to: from, text: msg, skipOptOut: true }); } catch (_) {} };
-  const list = await optOuts(c);
-  if (STOP.test(text)) {
+  const list = await optOuts(c), onWa = channel === 'whatsapp';
+  if (onWa) { const { sawOnWhatsApp } = await import('./platform-whatsapp.js'); await sawOnWhatsApp(c, from); }
+  // "Cancel", "end" and "quit" are carrier stop words for texts. In a WhatsApp chat they answer Lola.
+  if (STOP.test(text) && !(onWa && /cancel|end|quit/i.test(text))) {
     if (!list.includes(from)) await setOptOuts(c, [...list, from]);
     await out('LolaDesk: you’re unsubscribed and won’t get more texts from this number. Reply START to resubscribe.');
     return { handled: 'care_stop' };
@@ -301,6 +308,17 @@ export async function handleCareText(c, { to, from, text, channel = 'sms' }, { s
   if (HELP.test(text)) {
     await out(`LolaDesk support: text your question here, email ${SUPPORT_EMAIL}, or visit loladesk.com/support. Msg & data rates may apply. Reply STOP to opt out.`);
     return { handled: 'care_help' };
+  }
+  // A salon's owner: their own Lola answers, the one who knows their salon (and LolaDesk).
+  // Several salons on one cell: she asks which one — on WhatsApp only, where Meta vouches for the sender.
+  if (owner) {
+    try {
+      const { whichSalon } = await import('./platform-whatsapp.js');
+      const { getTenantByOperatorPhone: one } = await import('./db.js');
+      const w = onWa ? await whichSalon(c, from, text) : await one(from).then((tenant) => tenant && { tenant, text });
+      if (w?.ask) { await out(w.ask); return { handled: 'care_which_salon' }; }
+      if (w?.tenant) { await owner(w.tenant, w.text); return { handled: 'care_owner', tenant_id: w.tenant.id }; }
+    } catch (e) { console.warn('[care-owner]', String(e?.message || e).slice(0, 120)); }
   }
   const reply = await careReply(text);
   await out(reply);

@@ -58,7 +58,8 @@ export async function runOwnerAlerts(c, { now = new Date() } = {}) {
       const text = alertText(brief, t.name);
       if (!text) { await setMem(c, t.id, 'cursor', { ...cur, at: now.toISOString() }); out.push({ tenant: t.id, sent: false }); continue; }
 
-      const r = await sendSms({ tenant: t, to, body: text });
+      const wa = await (await import('../lib/platform-whatsapp.js')).noticeOwner(c, t, to, text);
+      const r = wa.sent ? wa : await sendSms({ tenant: t, to, body: text });
       if (r && (r.skipped || r.error)) { out.push({ tenant: t.id, sent: false, reason: r.reason || String(r.error?.message || r.error) }); continue; }
       await setMem(c, t.id, 'cursor', { at: now.toISOString(), sent_at: now.toISOString() });
       out.push({ tenant: t.id, sent: true, items: brief.needs.length });

@@ -46,6 +46,6 @@ export default async function handler(req, res) {
     if (!(await saveOwnerWhatsApp(c, t.id, { on: b.on, phone }))) return res.status(500).json({ ok: false, error: 'Couldn’t save. Try again.' });
   }
   const [pref, line, stopped] = await Promise.all([ownerWhatsApp(c, t.id), platformWhatsApp(c), phone ? careOptedOut(c, phone) : false]);
-  const same = !!pref && (!pref.on || pref.phone === phone);
+  const same = !!pref && (!pref.on || (pref.all && pref.phone === phone));
   return res.status(200).json({ ok: true, phone, on: same && pref.on === true, decided: same, stopped: !!stopped, line: line?.number || null });
 }

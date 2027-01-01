@@ -29,7 +29,8 @@ export async function runWeeklyProof(c, { now = new Date(), send = sendSms, forc
       const text = proofText(t, await weeklyProof(c, t, { now }));
       if (!text) { skip('nothing_to_prove'); continue; }
       const to = e164(t.operator_phone); if (!to) { skip('no_phone'); continue; }
-      const r = await send({ tenant: t, tenantId: t.id, to, body: text, text });
+      const wa = await (await import('../lib/platform-whatsapp.js')).noticeOwner(c, t, to, text);
+      const r = wa.sent ? wa : await send({ tenant: t, tenantId: t.id, to, body: text, text });
       if (!r || r.skipped || r.failed) { skip('sms_refused'); continue; }
       await c.from('usage_events').insert({ tenant_id: t.id, kind: 'weekly_proof_sent', units: 1, metadata: { week: weekKey, text } });
       out.sent++;

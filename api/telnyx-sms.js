@@ -15,7 +15,7 @@ export { sendSMS };
 import { answerOwner } from './lib/owner-brain.js';
 import { handleConfirmReply } from './lib/appointment-confirm.js';
 import { handleGapFillReply } from './lib/auto-gap-fill.js';
-import { handleCareText } from './lib/customer-care.js';
+import { handleCareText, ownerHelpFacts } from './lib/customer-care.js';
 import { answerClient } from './lib/client-brain.js';
 import { salonTz } from './lib/salon-time.js';
 import { chat } from './lib/llm.js';
@@ -67,7 +67,7 @@ function extract(raw){
  * reflexes, owner tools); anything that changes the book is previewed and waits for "YES".
  * Open questions fall back to the conversational owner brain. `pre` = a command reply already computed.
  */
-async function ownerTextTurn(tenant, { text, toN, fromN, type, pre = null, usage = null, signed = false }){
+async function ownerTextTurn(tenant, { text, toN, fromN, type, pre = null, usage = null, signed = false, extra = '' }){
   let conv=null, hist=[];
   try{ conv = await getOrStartConversation(tenant.id, { channel:'operator', agent:'jarvis', participant:'owner' }); if(conv?.id) hist = await getConversationHistory(conv.id, 10); }catch{}
   let cmd = pre;
@@ -78,7 +78,7 @@ async function ownerTextTurn(tenant, { text, toN, fromN, type, pre = null, usage
   }
   let reply = cmd && cmd.say ? String(cmd.say) : '';
   if(!reply){
-    const brain = await answerOwner(tenant, hist, text, { channel:'sms' }).catch(()=>({ ok:false }));
+    const brain = await answerOwner(tenant, hist, text, { channel:'sms', extra }).catch(()=>({ ok:false }));
     reply = brain && brain.ok ? brain.text
       : "Text me things like \"revenue locked in next week\", \"block Thursday afternoon\", or \"what's tomorrow\" and I'll handle it.";
   }
@@ -153,7 +153,10 @@ async function handleText(raw,res,noteEvent,signed=false){
   if(!row){
     // LolaDesk's own support line: Lola answers questions about the app.
     try{
-      const care = await handleCareText(db(), { to: toN, from: fromN, text, channel }, { send: (m) => sendSMS({ ...m, type }) });
+      const care = await handleCareText(db(), { to: toN, from: fromN, text, channel }, {
+        send: (m) => sendSMS({ ...m, type }),
+        owner: (t, said) => ownerTextTurn(t, { text: said, toN, fromN, type, usage: 'operator_sms', signed, extra: ownerHelpFacts() }),
+      });
       if(care) return res.status(200).json({ ok:true, handled: care.handled });
     }catch(e){ console.warn('[care-sms]', String(e?.message||e).slice(0,120)); }
     // Owner only on LolaDesk's own owner line: a number no salon owns ('not_found' — never a salon's

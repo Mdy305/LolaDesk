@@ -108,9 +108,9 @@ const CLAIMED_ACTION = /\b(?:i(?:'ve| have| just| already)?|done[,!.:—–-]*\s
  * answerOwner — one call: grounded system prompt + recent history + the
  * owner's question → Lola's reply. Returns { ok, text }.
  */
-export async function answerOwner(tenant, history, userText, { channel = 'voice' } = {}){
+export async function answerOwner(tenant, history, userText, { channel = 'voice', extra = '' } = {}){
   try{
-    const system = await buildOwnerSystemPrompt(tenant, { channel });
+    const system = await buildOwnerSystemPrompt(tenant, { channel }) + (extra ? '\n' + extra : '');
     const messages = [
       ...(Array.isArray(history) ? history.slice(-10) : []),
       { role: 'user', content: String(userText||'') }

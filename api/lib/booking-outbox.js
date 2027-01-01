@@ -55,6 +55,7 @@ async function alertOwner(c, tenantId, text, { send } = {}) {
   try {
     const { data: t } = await c.from('tenants').select('id,name,operator_phone').eq('id', tenantId).maybeSingle();
     if (!t?.operator_phone) return false;
+    if ((await (await import('./platform-whatsapp.js')).noticeOwner(c, t, t.operator_phone, text)).sent) return true;
     const sms = send || (await import('./sms.js')).sendSms;
     await sms({ tenantId, to: t.operator_phone, text, skipOptOut: true });
     return true;
