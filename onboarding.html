@@ -303,6 +303,10 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
             <small>PDF, Word, CSV or text. Lola learns from documents; a client list goes straight into Clients.</small></label>
           <div class="files" id="learnFileList"></div>
         </div>
+        <div class="field" id="squareBox"><label>Using Square?</label>
+          <button class="btn-g" type="button" id="squareBtn" onclick="connectSquare()">Connect Square · bring your clients</button>
+          <small class="hint" id="squareNote" style="display:block;font-size:12px;color:var(--muted);margin-top:6px">Optional. Your clients, their visits and what they spent come over by themselves.</small>
+        </div>
         <div class="field" id="googleBox"><label>Google Business Profile</label>
           <button class="btn-g" type="button" id="googleBtn" onclick="connectGoogle()">Connect Google · read every review</button>
           <small class="hint" id="googleNote" style="display:block;font-size:12px;color:var(--muted);margin-top:6px">Optional. Lola reads all your reviews, hours and what clients love. You choose which Google account.</small>
@@ -938,6 +942,24 @@ function renderSetup(d){
     document.getElementById('errPrices').textContent=bad?bad+' could not be saved — set them in Services.':'';
   };
 }
+async function connectSquare(){
+  const b=document.getElementById('squareBtn'),n=document.getElementById('squareNote');
+  b.disabled=true;b.textContent='Opening Square…';
+  try{
+    const r=await fetchJson('/api/oauth/connect?provider=square&format=json&next=onboarding_square',{headers:{Authorization:'Bearer '+S.token}},12000);
+    if(r.ok&&r.b&&r.b.url){location.href=r.b.url;return;}
+  }catch(e){}
+  n.textContent='I couldn’t open Square just now. Try again in a moment.';b.disabled=false;b.textContent='Connect Square · bring your clients';
+}
+async function readSquare(){
+  const b=document.getElementById('squareBtn'),n=document.getElementById('squareNote'); if(!b||!n) return;
+  try{
+    const r=await fetchJson('/api/square-history',{headers:{Authorization:'Bearer '+S.token}},12000),d=r.b||{};
+    if(!d.connected) return;
+    b.disabled=true;b.textContent='Square connected ✓';
+    n.textContent=(d.clients?d.clients.toLocaleString()+' clients are here. ':'')+(d.done?'Their full history is in.':'I’m still reading older visits. You can keep going.');
+  }catch(e){}
+}
 async function connectGoogle(){
   const b=document.getElementById('googleBtn'),n=document.getElementById('googleNote');
   b.disabled=true;b.textContent='Opening Google…';
@@ -979,7 +1001,7 @@ function skipLearn(){
       const r=await fetchJson('/api/auth/session',{headers:{Authorization:'Bearer '+tok}},8000);
       const t=r.ok&&r.b&&r.b.tenant;
       if(t){
-        S.token=tok;S.slug=t.slug||'';S.salonName=t.name||S.salonName;S.fromApp=true;
+        S.token=tok;S.slug=t.slug||'';S.salonName=t.name||S.salonName;S.fromApp=true;setTimeout(readSquare,0);
         if(t.website_url) setTimeout(()=>{const el=document.getElementById('learnSite');if(el&&!el.value)el.value=t.website_url;},0);
         if(t.location) S.location=t.location;
         if(t.booking_url&&!/loladesk\.com/i.test(t.booking_url)) setTimeout(()=>{const el=document.getElementById('learnBook');if(el&&!el.value)el.value=t.booking_url;},0);

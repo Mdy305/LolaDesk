@@ -48,7 +48,7 @@ class Q {
     const pick = (list) => ({ data: this.head ? null : (this.one || this.maybe) ? (list[0] || null) : list, error: null, count: this.cnt ? list.length : null });
     if (globalThis.__missing && globalThis.__missing.has(this.t)) return { data: null, error: { message: `relation "${this.t}" does not exist` } };
     if (this.op === 'insert' || this.op === 'upsert') {
-      const list = (Array.isArray(this.p) ? this.p : [this.p]).map(p => ({ id: p.id || ('id_' + Math.random().toString(36).slice(2, 9)), created_at: new Date().toISOString(), ...p }));
+      const list = (Array.isArray(this.p) ? this.p : [this.p]).map(p => ({ id: p.id || (globalThis.__uuids ? globalThis.crypto.randomUUID() : 'id_' + Math.random().toString(36).slice(2, 9)), created_at: new Date().toISOString(), ...p }));
       if (this.op === 'upsert' && this.conflict) for (const n of list) { const i = rows.findIndex(r => this.conflict.every(k => r[k] === n[k])); if (i >= 0) { Object.assign(rows[i], n, { id: rows[i].id }); list[list.indexOf(n)] = rows[i]; continue; } rows.push(n); }
       else rows.push(...list);
       return pick(list);

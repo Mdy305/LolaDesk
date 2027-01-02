@@ -19,10 +19,16 @@
     ],
     cart: [],                            // [{ id, name, sub, price_cents, qty, kind }]
     client: null,                        // {id, name, phone, email}
-    tipMode: '20',
+    tipMode: '0',
     tipCents: 0,
+    quote: null,                         // the server's total: membership and deposit taken off
+    card: null,                          // the client's saved card { brand, last4 }
+    booking: null,                       // the appointment this checkout came from
+    saleId: newId(),                     // one per checkout: the same sale can't be charged twice
     taxRate: 0,                          // set from /api/settings if available
   };
+
+  function newId() { return crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)); }
 
   // ── Money helpers ────────────────────────────────────────
   const fmt = c => `$${(Math.max(0, c) / 100).toFixed(2)}`;
@@ -45,6 +51,21 @@
     // Catalog
     await Promise.all([loadServices(), loadProducts()]);
     renderCatalog();
+    const q = new URLSearchParams(location.search), bid = q.get('booking_id');
+    if (bid) await openBooking(bid);
+  }
+
+  // Opened from an appointment: its client, service and paid deposit are already here.
+  async function openBooking(id) {
+    try {
+      const r = await fetch('/api/pos/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ booking_id: id, items: [] }) });
+      const b = (await r.json()).booking; if (!b) return;
+      if (b.paid_already) { openModal('<h3>Already paid</h3><p>This appointment was checked out before. You can still add a new sale for the same client.</p><div class="pay-actions"><button class="primary" id="okPaid">OK</button></div>'); document.getElementById('okPaid').addEventListener('click', closeModal); if (b.client) pickClient(b.client); return; }
+      state.booking = b.id;
+      if (b.item) state.cart = [{ ...b.item }];
+      if (b.client) pickClient(b.client);
+      renderCart();
+    } catch (_) {}
   }
 
   async function loadServices() {
@@ -186,6 +207,8 @@
   }
 
   function updateTotals() {
+    // A changed cart is a new sale, unless a charge is still unanswered (then only the same sale may be retried).
+    if (!state.unsure) state.saleId = newId();
     const subtotal = state.cart.reduce((s, r) => s + r.price_cents * r.qty, 0);
     const tax = Math.round(subtotal * state.taxRate);
     // Tip is on the pre-tax subtotal, standard salon practice
@@ -193,23 +216,44 @@
     if (state.tipMode === 'custom') tip = state.tipCents;
     else if (state.tipMode !== '0')  tip = Math.round(subtotal * (parseInt(state.tipMode, 10) / 100));
     state.tipCents = tip;
-    const total = subtotal + tax + tip;
+    state.quote = null;
+    paint({ subtotal_cents: subtotal, tax_cents: tax, tip_cents: tip, discount_cents: 0, deposit_cents: 0, total_cents: subtotal + tax + tip, benefits: [] }, false);
+    clearTimeout(quoting);
+    if (subtotal) quoting = setTimeout(getQuote, 120);
+  }
 
-    document.getElementById('sumSubtotal').textContent = fmt(subtotal);
-    document.getElementById('sumTax').textContent = fmt(tax);
-    document.getElementById('sumTip').textContent = fmt(tip);
-    document.getElementById('sumTotal').textContent = fmt(total);
+  // The server works out what the client owes: membership visits, discounts, deposit already paid.
+  let quoting = null, quoteNo = 0;
+  async function getQuote() {
+    const no = ++quoteNo;
+    try {
+      const r = await fetch('/api/pos/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: saleItems(), client_id: state.client?.id || null, booking_id: state.booking, tip_cents: state.tipCents, tax_rate: state.taxRate }) });
+      const d = await r.json();
+      if (no !== quoteNo) return;   // the cart changed meanwhile
+      if (!r.ok || !d.ok) throw new Error(d.error);
+      state.quote = d.quote; state.card = d.card;
+      paint(d.quote, true);
+    } catch (_) { if (no === quoteNo) { document.getElementById('memberLine').textContent = 'The total couldn’t be checked. Trying again…'; quoting = setTimeout(getQuote, 3000); } }
+  }
 
-    ['payCard','payCash','payLink'].forEach(id => {
-      document.getElementById(id).disabled = subtotal === 0;
-      document.getElementById(id).style.opacity = subtotal === 0 ? 0.4 : 1;
-    });
+  function paint(q, ready) {
+    const set = (id, t) => { document.getElementById(id).textContent = t; };
+    set('sumSubtotal', fmt(q.subtotal_cents)); set('sumTax', fmt(q.tax_cents)); set('sumTip', fmt(q.tip_cents)); set('sumTotal', fmt(q.total_cents));
+    document.getElementById('rowMember').hidden = !q.discount_cents; set('sumMember', '−' + fmt(q.discount_cents));
+    document.getElementById('rowDeposit').hidden = !q.deposit_cents; set('sumDeposit', '−' + fmt(q.deposit_cents));
+    const m = ready && q.membership;
+    set('memberLine', !m ? '' : !m.entitled ? `${m.name} member · payment failed, benefits paused` : `${m.name} member` + (m.left || []).map((x) => ` · ${x.left} of ${x.qty} ${x.name} left`).join(''));
+    const on = (id, yes) => { const b = document.getElementById(id); b.disabled = !yes; b.style.opacity = yes ? 1 : 0.4; };
+    const owes = ready && q.total_cents > 0, covered = ready && q.subtotal_cents > 0 && q.total_cents === 0;
+    ['payCard', 'payCash', 'payLink'].forEach((id) => { on(id, owes); document.getElementById(id).hidden = covered; });
+    const sv = document.getElementById('paySaved'); sv.hidden = covered || !(state.card && state.client?.id); on('paySaved', owes);
+    if (state.card) set('savedLabel', `Saved card ending ${state.card.last4 || ''}`);
+    document.getElementById('payCovered').hidden = !covered;
   }
 
   function totalCents() {
-    const subtotal = state.cart.reduce((s, r) => s + r.price_cents * r.qty, 0);
-    const tax = Math.round(subtotal * state.taxRate);
-    return { subtotal, tax, tip: state.tipCents, total: subtotal + tax + state.tipCents };
+    const q = state.quote || { subtotal_cents: 0, tax_cents: 0, tip_cents: 0, total_cents: 0 };
+    return { subtotal: q.subtotal_cents, tax: q.tax_cents, tip: q.tip_cents, total: q.total_cents, discount: q.discount_cents || 0, deposit: q.deposit_cents || 0 };
   }
 
   // ── Tabs, search ─────────────────────────────────────────
@@ -245,25 +289,44 @@
     });
   });
 
-  // ── Client assignment ────────────────────────────────────
-  document.getElementById('btnAssignClient').addEventListener('click', async () => {
-    const q = prompt('Client phone or name:');
-    if (!q) return;
-    try {
-      const r = await fetch('/api/widget/client-lookup?q=' + encodeURIComponent(q), { credentials: 'include' });
-      const d = await r.json().catch(() => ({}));
-      const c = d.client || d.data || (Array.isArray(d) ? d[0] : null);
-      if (c) {
-        state.client = { id: c.id, name: c.name || c.full_name || q, phone: c.phone || '', email: c.email || '' };
-      } else {
-        state.client = { id: null, name: q, phone: /^\+?\d{7,}$/.test(q.replace(/\D/g,'')) ? q : '', email: '' };
-      }
-      document.getElementById('cartClient').textContent = state.client.name;
-    } catch {
-      state.client = { id: null, name: q, phone: '', email: '' };
-      document.getElementById('cartClient').textContent = q;
-    }
+  // ── Client: search, pick, or add a new one ───────────────
+  let clientsTyping = null;
+  document.getElementById('btnAssignClient').addEventListener('click', () => {
+    openModal(`<h3>Who is this for?</h3>
+      <input class="pay-input" id="cq" type="search" placeholder="Name or phone" autocomplete="off">
+      <div id="cqList"></div>
+      <div id="cqNew" hidden>
+        <p>Not in your clients yet? Add them.</p>
+        <input class="pay-input" id="cnName" placeholder="First and last name" autocomplete="off">
+        <input class="pay-input" id="cnPhone" type="tel" placeholder="Mobile number" autocomplete="off">
+        <div class="pay-actions"><button id="cqWalk">Walk-in</button><button class="primary" id="cnAdd">Use this client</button></div>
+        <div id="payStatus"></div>
+      </div>`);
+    const q = document.getElementById('cq'); q.focus();
+    q.addEventListener('input', () => { clearTimeout(clientsTyping); clientsTyping = setTimeout(() => findClients(q.value.trim()), 250); });
+    document.getElementById('cqWalk').addEventListener('click', () => { pickClient(null); closeModal(); });
+    document.getElementById('cnAdd').addEventListener('click', () => {
+      const name = document.getElementById('cnName').value.trim(), phone = document.getElementById('cnPhone').value.trim();
+      if (name.length < 2 || phone.replace(/\D/g, '').length < 10) { document.getElementById('payStatus').innerHTML = '<div class="pay-status err">Add a name and a mobile number.</div>'; return; }
+      pickClient({ id: null, name, phone, email: '' }); closeModal();
+    });
   });
+  async function findClients(q) {
+    const list = document.getElementById('cqList'); if (!list) return;
+    if (q.length < 2) { list.innerHTML = ''; return; }
+    let rows = [];
+    try { const r = await fetch('/api/calendar-owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'clients', q }) }); rows = (await r.json()).clients || []; } catch (_) {}
+    if (!document.getElementById('cq') || document.getElementById('cq').value.trim() !== q) return;
+    list.innerHTML = rows.slice(0, 6).map((x, i) => `<button class="client-hit" data-i="${i}"><b>${esc(x.name)}</b><span>${esc(x.phone || x.email || '')}</span></button>`).join('') || '<p>No client found.</p>';
+    list.querySelectorAll('.client-hit').forEach((b) => b.addEventListener('click', () => { pickClient(rows[+b.dataset.i]); closeModal(); }));
+    const box = document.getElementById('cqNew');
+    if (box.hidden) { box.hidden = false; const digits = q.replace(/\D/g, ''); document.getElementById(digits.length >= 7 ? 'cnPhone' : 'cnName').value = q; }
+  }
+  function pickClient(x) {
+    state.client = x || null; state.card = null;
+    document.getElementById('cartClient').textContent = x ? x.name : 'Walk-in';
+    updateTotals();
+  }
 
   // ── Payment: Card ────────────────────────────────────────
   document.getElementById('payCard').addEventListener('click', () => openCardModal());
@@ -359,6 +422,7 @@
     try {
       const r = await fetch('/api/pos/charge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...salePayload('card'), reader_id: readerId }) });
       sale = await r.json();
+      if (sale.retry) state.saleId = newId();
       if (!r.ok || sale.ok === false) throw new Error(sale.error || 'The reader didn’t take it.');
     } catch (err) {
       status.innerHTML = `<div class="pay-status err">${esc(err.message)}</div>`;
@@ -371,7 +435,7 @@
       <div class="pay-actions"><button id="cardStop">Cancel payment</button>${readerInfo && readerInfo.test_mode ? '<button id="cardSim">Simulate tap (test)</button>' : ''}</div>`;
     status.innerHTML = `<div class="pay-status">Waiting for the card… ${fmt(total)}</div>`;
     let done = false;
-    document.getElementById('cardStop').addEventListener('click', async () => { done = true; await readerApi({ action: 'cancel', reader_id: readerId, payment_intent: pi }); status.innerHTML = '<div class="pay-status err">Payment cancelled.</div>'; setTimeout(closeModal, 900); });
+    document.getElementById('cardStop').addEventListener('click', async () => { done = true; state.saleId = newId(); await readerApi({ action: 'cancel', reader_id: readerId, payment_intent: pi }); status.innerHTML = '<div class="pay-status err">Payment cancelled.</div>'; setTimeout(closeModal, 900); });
     const sim = document.getElementById('cardSim'); if (sim) sim.addEventListener('click', () => readerApi({ action: 'simulate', reader_id: readerId }));
     const started = Date.now();
     while (!done && Date.now() - started < 180000) {
@@ -386,7 +450,7 @@
       }
       if (st.status === 'declined') {
         // The reader stops after a decline: cancel this attempt and offer a fresh one.
-        done = true;
+        done = true; state.saleId = newId();
         await readerApi({ action: 'cancel', reader_id: readerId, payment_intent: pi });
         status.innerHTML = `<div class="pay-status err">${esc(st.say || 'Card declined.')}</div>`;
         document.getElementById('cardBody').innerHTML = '<div class="pay-actions"><button id="cardCancel">Close</button><button class="primary" id="cardRetry">Try another card</button></div>';
@@ -394,7 +458,7 @@
         document.getElementById('cardRetry').addEventListener('click', () => { status.innerHTML = ''; sendToReader(readerId); });
         return;
       }
-      if (st.status === 'canceled') { done = true; status.innerHTML = '<div class="pay-status err">Payment cancelled.</div>'; return; }
+      if (st.status === 'canceled') { done = true; state.saleId = newId(); status.innerHTML = '<div class="pay-status err">Payment cancelled.</div>'; return; }
     }
     if (!done) status.innerHTML = '<div class="pay-status err">Still waiting. If the client paid, it will show in Payments shortly.</div>';
   }
@@ -445,10 +509,9 @@
     const { total } = totalCents();
     openModal(`
       <h3>Send payment link</h3>
-      <p>Client gets a Stripe hosted payment page they can pay from their phone.</p>
+      <p>We text the client a secure page to pay from their phone.</p>
       <div class="amount">${fmt(total)}</div>
       <input class="pay-input" id="linkPhone" type="tel" placeholder="Client phone" value="${esc(state.client?.phone || '')}">
-      <input class="pay-input" id="linkEmail" type="email" placeholder="Or email" value="${esc(state.client?.email || '')}">
       <div class="pay-actions">
         <button id="linkCancel">Cancel</button>
         <button class="primary" id="linkConfirm">Send</button>
@@ -461,16 +524,15 @@
       btn.disabled = true; btn.textContent = 'Sending…';
       try {
         const phone = document.getElementById('linkPhone').value.trim();
-        const email = document.getElementById('linkEmail').value.trim();
-        if (!phone && !email) throw new Error('Need a phone or email');
+        if (!phone) throw new Error('Add the client’s mobile number.');
         const r = await fetch('/api/pos/charge', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-          body: JSON.stringify({ ...salePayload('link'), delivery: { phone, email } })
+          body: JSON.stringify({ ...salePayload('link'), delivery: { phone } })
         });
         const d = await r.json();
         if (!r.ok || d.ok === false) throw new Error(d.error || 'Send failed');
-        document.getElementById('payStatus').innerHTML = `<div class="pay-status">Payment link sent.</div>`;
-        setTimeout(() => { closeModal(); resetCart(); }, 1400);
+        if (d.data.texted) { document.getElementById('payStatus').innerHTML = `<div class="pay-status">Payment link sent. The sale turns to paid when they pay.</div>`; setTimeout(() => { closeModal(); resetCart(); }, 1800); }
+        else { document.getElementById('payStatus').innerHTML = `<div class="pay-status err">The text didn’t go out. Show or send this link yourself:<br><a href="${esc(d.data.url)}" target="_blank" rel="noopener">${esc(d.data.url)}</a></div>`; btn.textContent = 'Try again'; btn.disabled = false; }
       } catch (err) {
         document.getElementById('payStatus').innerHTML = `<div class="pay-status err">${esc(err.message)}</div>`;
         btn.disabled = false; btn.textContent = 'Retry';
@@ -478,20 +540,50 @@
     });
   }
 
+  function saleItems() { return state.cart.map((r) => ({ id: r.id, name: r.name, sub: r.sub || '', kind: r.kind, qty: r.qty, price_cents: r.price_cents })); }
   function salePayload(kind) {
-    const t = totalCents();
-    return {
-      client: state.client || null,
-      items: state.cart.map(r => ({
-        id: r.id, name: r.name, sub: r.sub || '', kind: r.kind, qty: r.qty, price_cents: r.price_cents
-      })),
-      subtotal_cents: t.subtotal,
-      tax_cents: t.tax,
-      tip_cents: t.tip,
-      total_cents: t.total,
-      payment_method: kind
-    };
+    return { sale_id: state.saleId, client: state.client || null, booking_id: state.booking, items: saleItems(), tip_cents: state.tipCents, tax_rate: state.taxRate, total_cents: totalCents().total, payment_method: kind };
   }
+
+  // ── Saved card: only with the client's yes ───────────────
+  document.getElementById('paySaved').addEventListener('click', () => {
+    const { total } = totalCents();
+    openModal(`<h3>Charge the saved card?</h3><div class="amount">${fmt(total)}</div>
+      <p>${esc(state.client.name)} · card ending ${esc(state.card?.last4 || '')}. Ask them first, then charge.</p>
+      <div class="pay-actions"><button id="svCancel">Cancel</button><button class="primary" id="svGo">They said yes, charge</button></div><div id="payStatus"></div>`);
+    document.getElementById('svCancel').addEventListener('click', closeModal);
+    document.getElementById('svGo').addEventListener('click', async () => {
+      const b = document.getElementById('svGo'), st = document.getElementById('payStatus'); b.disabled = true; b.textContent = 'Charging…';
+      let d = {}; try { d = await (await fetch('/api/pos/charge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(salePayload('saved')) })).json(); } catch (_) { d = { uncertain: true, error: 'The connection dropped. Tap “Try again” to check: the client can’t be charged twice.' }; }
+      if (d.ok) { st.innerHTML = `<div class="pay-status">Paid ${fmt(total)}</div>`; setTimeout(() => { closeModal(); showReceipt(d.data); resetCart(); }, 800); return; }
+      st.innerHTML = `<div class="pay-status err">${esc(d.error || 'That didn’t work.')}</div>`;
+      state.unsure = !!d.uncertain;
+      if (d.retry) state.saleId = newId();   // a clear no: the next try is a new charge
+      b.disabled = false; b.textContent = 'Try again';
+    });
+  });
+
+  // ── Nothing left to pay ──────────────────────────────────
+  document.getElementById('payCovered').addEventListener('click', async () => {
+    const b = document.getElementById('payCovered'); b.disabled = true;
+    try { const r = await fetch('/api/pos/cash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(salePayload('covered')) }); const d = await r.json(); if (!d.ok) throw new Error(d.error); showReceipt(d.data); resetCart(); }
+    catch (e) { openModal(`<h3>Not saved</h3><p>${esc(e.message || 'Try again.')}</p>`); getQuote(); }
+    b.disabled = false;
+  });
+
+  // ── End of day ───────────────────────────────────────────
+  const HOW = { card: 'Card reader', saved: 'Saved cards', link: 'Payment links', cash: 'Cash', covered: 'Covered by membership or deposit' };
+  document.getElementById('btnEndDay').addEventListener('click', async () => {
+    openModal('<h3>Today</h3><p>Adding it up…</p>');
+    const day = new Date(); day.setHours(0, 0, 0, 0);
+    let d = {}; try { d = await (await fetch('/api/pos/sales?since=' + encodeURIComponent(day.toISOString()))).json(); } catch (_) {}
+    if (!d.ok) { openModal(`<h3>Today</h3><p>${esc(d.error || 'Today’s sales couldn’t be read. Try again.')}</p>`); return; }
+    const row = (a, b) => `<div style="display:flex;justify-content:space-between;padding:7px 0"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
+    openModal(`<h3>Today</h3><div class="amount">${fmt(d.totals.total_cents)}</div><p>${d.totals.count} sale${d.totals.count === 1 ? '' : 's'}</p>
+      ${Object.entries(d.totals.by).map(([k, v]) => row(`${HOW[k] || k} (${v.count})`, fmt(v.cents))).join('')}
+      ${d.totals.tip_cents ? row('Tips included', fmt(d.totals.tip_cents)) : ''}${d.totals.tax_cents ? row('Tax included', fmt(d.totals.tax_cents)) : ''}${d.totals.discount_cents ? row('Member savings', '−' + fmt(d.totals.discount_cents)) : ''}
+      ${d.waiting ? `<p>${d.waiting} payment link${d.waiting === 1 ? '' : 's'} not paid yet.</p>` : ''}`);
+  });
 
   function showReceipt(sale) {
     const t = totalCents();
@@ -503,6 +595,8 @@
         ${state.cart.map(r => `<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;">
           <span>${esc(r.name)} × ${r.qty}</span><span>${fmt(r.price_cents * r.qty)}</span>
         </div>`).join('')}
+        ${t.discount ? `<div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--pos-ink-mute);"><span>Member savings</span><span>−${fmt(t.discount)}</span></div>` : ''}
+        ${t.deposit ? `<div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--pos-ink-mute);"><span>Deposit paid</span><span>−${fmt(t.deposit)}</span></div>` : ''}
         <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--pos-ink-mute);">
           <span>Tax</span><span>${fmt(t.tax)}</span>
         </div>
@@ -510,6 +604,8 @@
           <span>Tip</span><span>${fmt(t.tip)}</span>
         </div>
       </div>
+      <input class="pay-input" id="rcpPhone" type="tel" placeholder="Mobile number for the receipt" value="${esc(state.client?.phone || '')}">
+      <div id="rcpStatus"></div>
       <div class="pay-actions">
         <button id="rcpSkip">No receipt</button>
         <button class="primary" id="rcpSend">Text receipt</button>
@@ -518,22 +614,20 @@
     document.getElementById('receiptModal').hidden = false;
     document.getElementById('rcpSkip').addEventListener('click', () => document.getElementById('receiptModal').hidden = true);
     document.getElementById('rcpSend').addEventListener('click', async () => {
-      const btn = document.getElementById('rcpSend'); btn.disabled = true; btn.textContent = 'Sending…';
-      try {
-        await fetch('/api/pos/receipt', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-          body: JSON.stringify({ sale_id: sale?.id || null, phone: state.client?.phone || '', email: state.client?.email || '' })
-        });
-      } catch {}
-      document.getElementById('receiptModal').hidden = true;
+      const btn = document.getElementById('rcpSend'), st = document.getElementById('rcpStatus'); btn.disabled = true; btn.textContent = 'Sending…';
+      let d = {}; try { d = await (await fetch('/api/pos/receipt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sale_id: sale?.id || null, phone: document.getElementById('rcpPhone').value.trim() }) })).json(); } catch (_) {}
+      if (d.ok) { document.getElementById('receiptModal').hidden = true; return; }
+      st.innerHTML = `<div class="pay-status err">${esc(d.error === 'phone_or_email_required' ? 'Add a mobile number.' : d.error || 'The text didn’t go out.')}</div>`; btn.disabled = false; btn.textContent = 'Text receipt';
     });
   }
 
   function resetCart() {
     state.cart = [];
-    state.client = null;
-    state.tipMode = '20';
+    state.client = null; state.card = null; state.booking = null; state.quote = null; state.unsure = false; state.saleId = newId();
+    if (location.search) history.replaceState(null, '', location.pathname);
+    state.tipMode = '0';
     state.tipCents = 0;
+    document.querySelectorAll('.tip-btn').forEach((b) => b.classList.toggle('on', b.dataset.tip === '0'));
     document.getElementById('cartClient').textContent = 'Walk-in';
     renderCart();
   }

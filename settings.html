@@ -335,7 +335,7 @@
   <div class="card">
     <h3>Booking platforms</h3>
     <div class="desc">Whatever system you use, Lola works the same way: she checks real availability, books, verifies the booking and confirms it to the client — and every booking shows up here in LolaDesk. Connect yours:</div>
-    <div class="toggle-row"><div><div class="tl">Square Appointments</div><div class="ts">Two-way sync</div></div><button class="btn-g" id="c-square" onclick="connect('square')">Connect</button></div>
+    <div class="toggle-row"><div><div class="tl">Square</div><div class="ts">Calendar, clients and their full history</div></div><button class="btn-g" id="c-square" onclick="connect('square')">Connect</button></div>
     <div class="toggle-row"><div><div class="tl">Boulevard</div><div class="ts" id="blvdRowState">Live booking · connect with your Business ID</div></div><button class="btn-g" id="c-boulevard" onclick="openBlvd()">Connect</button></div>
     <div class="toggle-row"><div><div class="tl">Vagaro</div><div class="ts">Two-way sync</div></div><button class="btn-g" id="c-vagaro" onclick="connect('vagaro')">Connect</button></div>
     <div class="toggle-row"><div><div class="tl">Mindbody</div><div class="ts">Two-way sync</div></div><button class="btn-g" id="c-mindbody" onclick="connect('mindbody')">Connect</button></div>
@@ -420,7 +420,7 @@ function token(){return window.LolaAuth?.token||localStorage.getItem('loladesk_t
 function H(){return{'Content-Type':'application/json',Authorization:'Bearer '+token()};}
 function esc(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 // /settings#booking opens Booking rules directly (linked from Calendar → Booking rules and Payments → Policies).
-addEventListener('DOMContentLoaded',()=>{ if(/^#(booking|booking-rules)$/.test(location.hash)) tab(3); else if(/^#(phone|number)$/.test(location.hash)) tab(1); });
+addEventListener('DOMContentLoaded',()=>{ if(/^#(booking|booking-rules)$/.test(location.hash)) tab(3); else if(/^#(phone|number)$/.test(location.hash)) tab(1); else if(/^#integrations$/.test(location.hash)) tab(5); });
 function tab(n){
   document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('on',i===n));
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',Number(p.dataset.pane)===n));
@@ -1057,7 +1057,8 @@ function renderIntegrations(list){
       ts.textContent=i.status==='revoked'?'Disconnected in Square — reconnect so Lola sees your calendar'
         :i.status==='needs_reconnect'?'Square needs you to sign in again'
         :i.needs_reconnect?'Reconnect once to give Lola your full calendar'
-        :'Two-way sync'+(i.location_name?' · '+i.location_name:'');
+        :'Calendar, clients and sales'+(i.location_name?' · '+i.location_name:'');
+      if(ok) fetch('/api/square-history',{headers:H()}).then(r=>r.json()).then(d=>{ if(d.ok&&d.connected&&!d.needs_reconnect) ts.textContent=d.clients.toLocaleString()+' clients · '+d.sales.toLocaleString()+' sales'+(d.done?'':' · still reading older visits'); }).catch(()=>{});
     }
     // Square connected: the same button disconnects (and revokes LolaDesk's access in Square).
     if(i.provider==='square'&&ok) b.onclick=()=>disconnectProvider('square','Square');

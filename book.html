@@ -24,6 +24,7 @@ body{background:#ffffff;color:#151515;min-height:100vh;min-height:100dvh;font-fa
 @media (min-width:640px){body{background:#f3f2ef}.host{padding:48px 24px 64px}}
 @media (prefers-color-scheme:dark){body{background:#0d0d0e;color:#f4f3f1}}
 @media (prefers-color-scheme:dark) and (min-width:640px){body{background:#070708}}
+#members{display:block}#members[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -35,6 +36,14 @@ body{background:#ffffff;color:#151515;min-height:100vh;min-height:100dvh;font-fa
     widget set this page's title and share tags to the salon's name.
   -->
   <script src="/booking-widget.js" data-mode="inline" data-page="1"></script>
+  <a id="members" hidden style="text-align:center;padding:18px 20px 30px;color:inherit;font-size:15px;font-weight:600">Become a member</a>
+  <script>
+  (function(){ // only when this salon sells memberships
+    var q = new URLSearchParams(location.search), p = location.pathname.match(/^\/b\/([^/]+)/), s = p ? decodeURIComponent(p[1]) : (q.get('t') || q.get('slug') || '');
+    if (!s || q.get('code')) return;
+    fetch('/api/membership?s=' + encodeURIComponent(s)).then(function(r){ return r.json(); }).then(function(d){ if (d.ok && d.plans.length) { var a = document.getElementById('members'); a.href = '/membership?s=' + encodeURIComponent(d.slug); document.querySelector('.host').appendChild(a); a.hidden = false; } }).catch(function(){});
+  })();
+  </script>
 </main>
 </body>
 </html>

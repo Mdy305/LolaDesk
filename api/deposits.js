@@ -5,7 +5,7 @@
  *   POST { action:'sync' }         → read Square now (sales, clients, deposits)
  */
 import { bearer, getUserFromToken } from './lib/auth.js';
-import { resolveTenantForUser } from './lib/tenant-access.js';
+import { resolveTenantAccessForUser } from './lib/tenant-access.js';
 import { db } from './lib/db.js';
 
 export default async function handler(req, res) {
@@ -14,9 +14,9 @@ export default async function handler(req, res) {
   try {
     const user = await getUserFromToken(bearer(req));
     if (!user) return res.status(401).json({ ok: false, error: 'not authenticated' });
-    const tenant = await resolveTenantForUser(user);
+    const access = await resolveTenantAccessForUser(user), tenant = access?.tenant;
     if (!tenant?.id) return res.status(404).json({ ok: false, error: 'no salon for this account' });
-    const role = String(tenant.role || tenant.access_role || user.role || 'owner').toLowerCase();
+    const role = access.role;
     if (/staff|stylist|front/.test(role)) return res.status(403).json({ ok: false, error: 'Only the owner can see deposits.' });
     const c = db();
     if (!c) return res.status(503).json({ ok: false, error: 'database not configured' });

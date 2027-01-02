@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="robots" content="noindex"/>
+<meta name="referrer" content="no-referrer"/>
+<title>Memberships</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{--bg:#f3f2ef;--card:#fff;--line:#e3e1dc;--text:#151515;--muted:#6a6862;--btn:#151515;--on:#fff;--bad:#b3261e;--ok:#1b7f3b}
+@media(prefers-color-scheme:dark){:root{--bg:#070708;--card:#121213;--line:#29292c;--text:#f4f3f1;--muted:#a09e98;--btn:#f4f3f1;--on:#111;--bad:#ff8a80;--ok:#5fd684}}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--text);font:400 16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;min-height:100dvh}
+main{max-width:560px;margin:0 auto;padding:40px 20px 64px}h1{font-size:28px;font-weight:650;letter-spacing:-.025em;line-height:1.2}.sub{color:var(--muted);margin:6px 0 26px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;margin-bottom:14px}.top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+h2{font-size:20px;font-weight:650;letter-spacing:-.015em}.pr{font-weight:650;font-size:18px;white-space:nowrap}ul{list-style:none;padding:0;margin:14px 0 18px}li{padding:5px 0 5px 24px;position:relative}li:before{content:"✓";position:absolute;left:0;color:var(--ok)}
+button{font:inherit;font-weight:600;border:0;border-radius:999px;min-height:50px;width:100%;background:var(--btn);color:var(--on);cursor:pointer}button:disabled{opacity:.5}button.line{background:transparent;color:var(--text);border:1px solid var(--line);margin-top:10px}button.txt{background:transparent;color:var(--muted);font-weight:500;margin-top:6px}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:12px}input[type=text],input[type=tel],input[type=email]{display:block;width:100%;margin-top:5px;padding:13px 14px;border-radius:13px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+label.ag{display:flex;gap:10px;color:var(--text);font-size:14px;line-height:1.45;margin:6px 0 16px}label.ag input{width:20px;height:20px;flex:0 0 20px;margin-top:1px}
+.err{color:var(--bad);font-size:14px;min-height:21px;margin-bottom:6px}.left{display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)}.left:last-of-type{border:0}.note{color:var(--muted);font-size:14px;margin:12px 0 18px}a{color:inherit}
+</style>
+</head>
+<body><main id="app" aria-live="polite"><p class="sub">Loading…</p></main>
+<script>
+(function(){
+  const q=new URLSearchParams(location.search),A=document.getElementById('app'),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const m=q.get('m'),k=q.get('k'),s=q.get('s')||'',day=v=>v?new Date(v).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';
+  async function call(b){let r,d={};try{r=await fetch('/api/membership'+(b?'':m?'?m='+encodeURIComponent(m)+'&k='+encodeURIComponent(k||''):'?s='+encodeURIComponent(s)),b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});d=await r.json();}catch(e){}if(!r||!r.ok||!d.ok)throw new Error(d.error||'Something went wrong. Please try again.');return d;}
+  const fail=e=>{A.innerHTML='<h1>Sorry</h1><p class="sub">'+esc(e.message)+'</p>';};
+  function bens(p){return '<ul>'+(p.included||[]).map(x=>'<li>'+x.qty+' × '+esc(x.name)+' every month</li>').join('')+(p.service_discount_pct?'<li>'+p.service_discount_pct+'% off '+((p.included||[]).length?'other ':'')+'services</li>':'')+(p.product_discount_pct?'<li>'+p.product_discount_pct+'% off products</li>':'')+'</ul>';}
+  async function shop(){
+    const d=await call();document.title='Memberships · '+d.salon;
+    if(!d.plans.length){A.innerHTML='<h1>'+esc(d.salon)+'</h1><p class="sub">No memberships are open right now. Please ask the salon.</p>';return;}
+    const list=()=>{A.innerHTML='<h1>Become a member</h1><p class="sub">'+esc(d.salon)+'</p>'+d.plans.map((p,i)=>'<section class="card"><div class="top"><h2>'+esc(p.name)+'</h2><span class="pr">'+esc(p.price)+'</span></div>'+(p.description?'<p class="note" style="margin:8px 0 0">'+esc(p.description)+'</p>':'')+bens(p)+'<button data-i="'+i+'">Join</button></section>').join('')+'<p class="note" style="text-align:center"><a href="/b/'+encodeURIComponent(d.slug)+'">Book an appointment</a></p>';
+      A.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>join(d.plans[+b.dataset.i]));scrollTo(0,0);};
+    function join(p){
+      A.innerHTML='<h1>'+esc(p.name)+'</h1><p class="sub">'+esc(p.price)+' · '+esc(d.salon)+'</p><form class="card" novalidate><label>Your name<input type="text" id="n" autocomplete="name" required></label><label>Mobile number<input type="tel" id="p" autocomplete="tel" required></label><label>Email for receipts (optional)<input type="email" id="e" autocomplete="email"></label><label class="ag"><input type="checkbox" id="a"><span>I agree that '+esc(d.salon)+' charges my card '+esc(p.price)+' automatically until I cancel. I can cancel online anytime and keep my benefits until the end of the paid '+esc(p.interval)+'. Unused visits don’t carry over.</span></label><div class="err" role="alert"></div><button>Continue to payment</button><button class="txt" type="button" id="bk">Back</button></form>';
+      scrollTo(0,0);const f=A.querySelector('form'),er=f.querySelector('.err'),v=i=>document.getElementById(i).value;document.getElementById('bk').onclick=list;
+      f.onsubmit=async ev=>{ev.preventDefault();er.textContent='';if(!document.getElementById('a').checked){er.textContent='Please agree to the automatic payments first.';return;}const b=f.querySelector('button');b.disabled=true;try{const r=await call({action:'join',s,plan_id:p.id,name:v('n'),phone:v('p'),email:v('e'),agree:true});location.href=r.url;}catch(x){er.textContent=x.message;b.disabled=false;}};
+    }
+    list();
+  }
+  async function mine(tries){
+    const d=await call(),x=d.member;document.title=x.plan+' · '+d.salon;
+    if(x.status==='pending'){A.innerHTML='<h1>'+(q.get('new')?'Almost there':'Not finished yet')+'</h1><p class="sub">'+(q.get('new')&&tries<15?'We’re confirming your payment…':'This membership hasn’t been paid. If you just paid, open this page again in a minute.')+'</p>';if(q.get('new')&&tries<15)setTimeout(()=>mine(tries+1).catch(fail),2000);return;}
+    const live=x.status!=='canceled',bad=x.status==='past_due',leaving=x.status==='canceling';
+    A.innerHTML='<h1>'+(q.get('new')&&live?'Welcome, '+esc(x.first)+'!':'Hi '+esc(x.first))+'</h1><p class="sub">'+esc(x.plan)+' at '+esc(d.salon)+'</p><section class="card">'+(live&&x.left.length?'<h2>Left this month</h2><div style="margin-top:6px">'+x.left.map(l=>'<div class="left"><span>'+esc(l.name)+'</span><b>'+l.left+' of '+l.qty+'</b></div>').join('')+'</div>':'<h2>'+esc(x.plan)+'</h2>')+'<p class="note">'+esc(x.benefits)+'.<br>'+(bad?'<span style="color:var(--bad)">Your last payment didn’t go through, so your benefits are paused. '+(q.get('card')?'We’re trying your new card now. Open this page again in a minute.':'Update your card to bring them back.')+'</span>':leaving?'Your membership ends on '+day(x.renews)+'. You won’t be charged again.':live?'Renews '+day(x.renews)+' at '+esc(x.price)+'.'+(q.get('card')?' Your card is updated.':''):'This membership has ended.')+'</p>'+(live?(leaving?'<button id="re">Keep my membership</button>':'<button id="cd" class="'+(bad?'':'line')+'">Update my card</button><button class="txt" id="cx">Cancel membership</button>'):'')+'<div class="err" role="alert"></div></section>';
+    const er=A.querySelector('.err'),on=(id,f)=>{const b=document.getElementById(id);if(b)b.onclick=async()=>{b.disabled=true;try{await f();}catch(e){er.textContent=e.message;b.disabled=false;}};};
+    on('cd',async()=>{location.href=(await call({action:'card',m,k})).url;});
+    on('re',async()=>{await call({action:'resume',m,k});await mine(99);});
+    on('cx',async()=>{if(!confirm(bad?'Cancel now? Your card won’t be tried again.':'Cancel your membership? You keep your benefits until '+day(x.renews)+'.')){document.getElementById('cx').disabled=false;return;}await call({action:'cancel',m,k});await mine(99);});
+  }
+  (m?mine(0):shop()).catch(fail);
+})();
+</script></body></html>

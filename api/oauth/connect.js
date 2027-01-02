@@ -24,7 +24,7 @@ export default async function handler(req, res){
     }
     const connector = getConnector(provider);
     // Where to land afterwards: only a fixed, allow-listed page (never a free-form URL).
-    const NEXT = { onboarding: '/onboarding?learn=1&google=1' };
+    const NEXT = { onboarding: '/onboarding?learn=1&google=1', onboarding_square: '/onboarding?learn=1&square=1', clients: '/clients?square=1' };
     const next = NEXT[url.searchParams.get('next')] || undefined;
     const state = sealState({ tid: tenant.id, provider, siteId, next });
     const authUrl = provider === 'shopify' ? connector.getAuthUrl(state, { shop }) : connector.getAuthUrl(state);

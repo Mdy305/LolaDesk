@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Memberships — LolaDesk</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="app.css"/>
+<style>
+.mb{max-width:1100px}
+.mb-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.mb-head h1{font-size:30px;font-weight:600;letter-spacing:-.025em;margin:0}
+.mb-sub{margin:6px 0 0;color:var(--text2);font-size:14px;max-width:560px;line-height:1.5}
+.b{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:9px 16px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:40px;text-decoration:none;display:inline-flex;align-items:center}
+.b.p{background:var(--accent);color:#0b0b0c;border-color:transparent}
+.b:disabled{opacity:.5}
+.b.quiet{background:transparent;color:var(--text2);font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.stat,.card{background:var(--surface);border:.5px solid var(--border);border-radius:20px;padding:18px}
+.stat .l{font-size:12px;color:var(--text2)}.stat .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:6px}
+.card{margin-bottom:18px}.card h2{font-size:17px;font-weight:600;margin:0 0 12px;letter-spacing:-.01em}
+.plans{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;margin-bottom:18px}
+.plan{background:var(--surface);border:.5px solid var(--border);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:8px}
+.plan.off{opacity:.55}.plan h3{margin:0;font-size:18px;font-weight:600;letter-spacing:-.015em}
+.plan .pr{font-size:22px;font-weight:600}.plan p{margin:0;font-size:13.5px;color:var(--text2);line-height:1.55;flex:1}
+.plan .n{font-size:12.5px;color:var(--text3)}.acts{display:flex;gap:8px;flex-wrap:wrap}
+.row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.5fr) auto auto;gap:14px;align-items:center;padding:13px 0;border-bottom:.5px solid var(--border);font-size:14px}
+.row:last-child{border-bottom:0}.row a{color:var(--text);font-weight:600;text-decoration:none}.row small{display:block;color:var(--text2);font-size:12.5px;margin-top:2px}
+.pill{font-size:11.5px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--text2);white-space:nowrap}
+.pill.active{background:rgba(48,209,88,.12);color:#30d158}.pill.past_due{background:rgba(255,90,77,.14);color:var(--danger)}
+.empty{text-align:center;padding:38px 24px;border:1px dashed var(--border);border-radius:20px;color:var(--text2);font-size:14.5px;line-height:1.6;margin-bottom:18px}
+.empty b{color:var(--text);font-size:18px;display:block;margin-bottom:4px}.empty .b{margin-top:16px}
+.warn{border-color:rgba(255,179,64,.5);display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14px;line-height:1.5}
+.share{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.share code{flex:1;min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;font-size:13px;color:var(--text2)}
+dialog{background:var(--bg2,#151517);color:var(--text);border:.5px solid var(--border);border-radius:24px;padding:24px;width:min(520px,calc(100vw - 24px));max-height:88vh;overflow:auto;margin:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}dialog h2{margin:0 0 16px;font-size:21px;letter-spacing:-.02em}
+label.f{display:block;font-size:12.5px;color:var(--text2);margin-bottom:14px}
+.f input,.f select,.f textarea,.inc select,.inc input{display:block;width:100%;margin-top:6px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:11px 12px;font:inherit;font-size:15px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.inc{display:grid;grid-template-columns:76px minmax(0,1fr) 40px;gap:8px;margin-bottom:8px}.inc select,.inc input{margin:0}.inc button{border:0;background:transparent;color:var(--text2);font-size:20px;cursor:pointer}
+.err{color:var(--danger);font-size:13.5px;min-height:20px;margin:6px 0}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1c1c1f;color:#f2f2f5;border:1px solid var(--border);padding:12px 18px;border-radius:14px;font-size:14px;z-index:400}
+@media(max-width:700px){.row{grid-template-columns:minmax(0,1fr) auto}.row .ben,.row .act{grid-column:1/-1}.stats{gap:8px}.stat{padding:14px}.stat .v{font-size:20px}}
+</style>
+</head>
+<body data-page="memberships">
+<div class="app"><main class="main"><div class="mb">
+  <div class="mb-head"><div><h1>Memberships</h1><div class="mb-sub">Clients pay every month, and the money goes to your bank. Lola takes their benefits off at checkout.</div></div><button class="b p" id="add">New membership</button></div>
+  <div id="body"><div class="card">Loading…</div></div>
+</div></main></div>
+<dialog id="dlg" aria-labelledby="dTitle"><form id="form" novalidate>
+  <h2 id="dTitle">New membership</h2>
+  <label class="f">Name<input id="fName" maxlength="60" placeholder="Blowout Club" required></label>
+  <div class="two"><label class="f">Price ($)<input id="fPrice" inputmode="decimal" placeholder="99" required></label><label class="f">Paid<select id="fInt"><option value="month">Every month</option><option value="year">Every year</option></select></label></div>
+  <div class="f" style="font-size:12.5px;color:var(--text2);margin-bottom:8px">Included every month</div>
+  <div id="incs"></div><button class="b" type="button" id="addInc" style="margin-bottom:16px">Add an included service</button>
+  <div class="two"><label class="f">Member discount on services (%)<input id="fSvc" inputmode="numeric" placeholder="0"></label><label class="f">Member discount on products (%)<input id="fPrd" inputmode="numeric" placeholder="0"></label></div>
+  <label class="f">Short description (optional)<textarea id="fDesc" rows="2" maxlength="300"></textarea></label>
+  <div id="fNote" style="font-size:12.5px;color:var(--text3);line-height:1.5"></div><div class="err" id="fErr" role="alert"></div>
+  <div class="acts" style="justify-content:flex-end"><button class="b quiet" type="button" id="fCancel">Cancel</button><button class="b p" id="fSave">Save membership</button></div>
+</form></dialog>
+<script src="auth-guard.js"></script>
+<script src="sidebar.js"></script>
+<script>
+(function(){
+  const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const usd=c=>'$'+((c||0)/100).toLocaleString('en-US',{maximumFractionDigits:0}), day=v=>v?new Date(v).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'';
+  const token=()=>(window.LolaAuth&&window.LolaAuth.token)||localStorage.getItem('loladesk_token')||'';
+  const STATUS={active:'Active',canceling:'Leaving',past_due:'Payment failed',canceled:'Ended'};
+  let D=null,EDIT=null;
+  async function api(body){const r=await fetch('/api/memberships',{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token()},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'Something went wrong. Try again.');return d;}
+  function toast(m){const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),4000);}
+  function render(){
+    const live=D.plans.filter(p=>p.active);
+    $('add').hidden=!D.plans.length;
+    $('body').innerHTML=
+      (D.payments_on?'':'<div class="card warn"><div><b>Turn on payments to start selling.</b><br>It connects your bank, so membership money goes straight to you.</div><a class="b p" href="/banking">Turn on payments</a></div>')+
+      (D.totals.count||D.totals.past_due?'<div class="stats"><div class="stat"><div class="l">Members</div><div class="v">'+D.totals.count+'</div></div><div class="stat"><div class="l">Every month</div><div class="v">'+usd(D.totals.monthly_cents)+'</div></div><div class="stat"><div class="l">Payments failed</div><div class="v">'+D.totals.past_due+'</div></div></div>':'')+
+      (D.plans.length?'<div class="plans">'+D.plans.map(p=>'<div class="plan'+(p.active?'':' off')+'"><h3>'+esc(p.name)+'</h3><div class="pr">'+esc(p.price)+'</div><p>'+esc(p.benefits)+'</p><div class="n">'+p.members+' member'+(p.members===1?'':'s')+(p.active?'':' · not for sale')+'</div><div class="acts"><button class="b" data-edit="'+p.id+'">Edit</button><button class="b quiet" data-flip="'+p.id+'">'+(p.active?'Stop selling':'Sell again')+'</button></div></div>').join('')+'</div>'
+        :'<div class="empty"><b>Turn regulars into members.</b>Pick what’s included, set a price, and share one link.<br><button class="b p" id="first">Create your first membership</button></div>')+
+      (live.length&&D.payments_on?'<div class="card"><h2>Your join page</h2><div class="share"><code>'+esc(D.join_url)+'</code><button class="b" id="copy">Copy link</button><a class="b" href="'+esc(D.join_url)+'" target="_blank" rel="noopener">Open</a><button class="b" id="text">Text it to a client</button></div></div>':'')+
+      (D.members.length?'<div class="card"><h2>Members</h2>'+D.members.map(m=>'<div class="row"><div><a href="'+(m.client_id?'/client?id='+encodeURIComponent(m.client_id):'#')+'">'+esc(m.name||'Client')+'</a><small>'+esc(m.plan)+' · '+esc(m.price)+'</small></div><div class="ben"><small>'+esc(m.status==='canceled'?'':(m.left||[]).map(x=>x.left+' of '+x.qty+' '+x.name+' left').join(' · '))+'</small></div><span class="pill '+esc(m.status)+'">'+esc(STATUS[m.status]||m.status)+(m.status==='canceling'&&m.until?' '+day(m.until):'')+'</span><div class="act">'+(m.status==='canceled'?'':m.status==='canceling'?'<button class="b quiet" data-keep="'+m.id+'">Keep</button>':'<button class="b quiet" data-end="'+m.id+'">End</button>')+'</div></div>').join('')+'</div>':'');
+    const on=(id,f)=>{const e=$(id);if(e)e.onclick=f;};
+    on('first',()=>open(null));
+    on('copy',async()=>{try{await navigator.clipboard.writeText(D.join_url);toast('Link copied.');}catch(e){toast(D.join_url);}});
+    on('text',async()=>{const p=prompt('Client’s mobile number:');if(!p)return;try{await api({action:'text_link',phone:p});toast('Sent.');}catch(e){toast(e.message);}});
+    document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>open(D.plans.find(p=>p.id===b.dataset.edit)));
+    document.querySelectorAll('[data-flip]').forEach(b=>b.onclick=()=>act({action:D.plans.find(p=>p.id===b.dataset.flip).active?'retire_plan':'restore_plan',id:b.dataset.flip}));
+    document.querySelectorAll('[data-end]').forEach(b=>b.onclick=()=>{const m=D.members.find(x=>x.id===b.dataset.end);if(confirm(m.status==='past_due'?'End '+m.name+'’s membership now? We stop trying their card.':'End '+m.name+'’s membership? They keep it until '+day(m.until)+', then it stops charging.'))act({action:'cancel',id:m.id});});
+    document.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>act({action:'resume',id:b.dataset.keep}));
+  }
+  async function act(b){try{await api(b);await load();}catch(e){toast(e.message);}}
+  function inc(x){const d=document.createElement('div');d.className='inc';d.innerHTML='<input inputmode="numeric" aria-label="How many" value="'+(x?x.qty:1)+'"><select aria-label="Service"><option value="">Choose a service</option>'+D.services.map(s=>'<option value="'+esc(s.id)+'"'+(x&&x.service_id===s.id?' selected':'')+'>'+esc(s.name)+(s.price?' · $'+esc(s.price):'')+'</option>').join('')+'</select><button type="button" aria-label="Remove">×</button>';d.querySelector('button').onclick=()=>d.remove();$('incs').appendChild(d);}
+  function open(p){EDIT=p;$('dTitle').textContent=p?'Edit membership':'New membership';$('fName').value=p?p.name:'';$('fPrice').value=p?p.price_cents/100:'';$('fInt').value=p?p.interval:'month';$('fSvc').value=p&&p.service_discount_pct||'';$('fPrd').value=p&&p.product_discount_pct||'';$('fDesc').value=p&&p.description||'';$('fErr').textContent='';$('incs').innerHTML='';(p?p.included:D.services.length?[null]:[]).forEach(inc);
+    $('fNote').textContent=(p&&p.members?'Current members keep the price and benefits they signed up for. Changes are for new members. ':'')+(D.card_fee?'Payment fee: '+D.card_fee+'.':'');$('dlg').showModal();}
+  $('add').onclick=()=>D&&open(null);$('addInc').onclick=()=>inc(null);$('fCancel').onclick=()=>$('dlg').close();
+  $('form').onsubmit=async e=>{e.preventDefault();const b=$('fSave');b.disabled=true;$('fErr').textContent='';
+    try{await api({action:'save_plan',id:EDIT?EDIT.id:undefined,name:$('fName').value,price:$('fPrice').value,interval:$('fInt').value,service_discount_pct:$('fSvc').value,product_discount_pct:$('fPrd').value,description:$('fDesc').value,included:[...document.querySelectorAll('.inc')].map(x=>({qty:x.querySelector('input').value,service_id:x.querySelector('select').value})).filter(x=>x.service_id)});$('dlg').close();await load();toast('Saved.');}
+    catch(x){$('fErr').textContent=x.message;}b.disabled=false;};
+  async function load(){try{D=await api();render();}catch(e){$('add').hidden=true;$('body').innerHTML='<div class="empty">'+esc(e.message)+'</div>';}}
+  (async()=>{try{await window.LolaAuth.ready;}catch(e){return;}load();})();
+})();
+</script>
+<script src="/lola-stage.js" defer></script>
+</body>
+</html>

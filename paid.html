@@ -42,6 +42,12 @@ p{color:var(--muted);font-size:15px;line-height:1.6}
     document.getElementById('msg').textContent = 'Nothing was saved. You can use the link in your text anytime before your visit.';
     return;
   }
+  if (q.get('sale') === '1') {
+    document.querySelector('h1').textContent = 'Payment received';
+    document.title = 'Payment received';
+    document.getElementById('msg').textContent = 'Thank you' + (s ? '. ' + s.slice(0, 80) + ' has your payment.' : '.');
+    return;
+  }
   if (s) {
     s = s.slice(0, 80);
     document.title = 'Deposit received — ' + s;

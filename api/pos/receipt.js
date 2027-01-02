@@ -38,6 +38,8 @@ export default async function handler(req, res) {
     for (const it of (sale.items || []).slice(0, 6)) lines.push(`${it.name} × ${it.qty}   ${fmt(it.price_cents * it.qty)}`);
     if ((sale.items || []).length > 6) lines.push(`+ ${(sale.items || []).length - 6} more`);
     lines.push(`—`);
+    if (sale.discount_cents) lines.push(`Member savings   -${fmt(sale.discount_cents)}`);
+    if (sale.deposit_cents) lines.push(`Deposit paid   -${fmt(sale.deposit_cents)}`);
     if (sale.tax_cents) lines.push(`Tax   ${fmt(sale.tax_cents)}`);
     if (sale.tip_cents) lines.push(`Tip   ${fmt(sale.tip_cents)}`);
     lines.push(`Total ${fmt(sale.total_cents)}`);
@@ -49,14 +51,12 @@ export default async function handler(req, res) {
       try {
         const sms = await import('../lib/sms.js').catch(() => null);
         if (sms?.sendSms) {
-          await sms.sendSms({ tenant, to: phone, body: msg });
-          sent.sms = true;
+          const r = await sms.sendSms({ tenant, to: phone, text: msg });
+          sent.sms = !!r && !r.skipped && !r.failed;
         }
       } catch (e) { console.warn('[pos/receipt] sms failed', e?.message); }
     }
-    // email delivery: leave for later once you plug in a template + sender.
-    if (email) sent.email = false;
-
+    if (!sent.sms) return res.status(400).json({ ok: false, error: phone ? 'The text didn’t go out. Check the number.' : 'Add a mobile number to text the receipt.' });
     return res.json({ ok: true, data: { sent, receipt: msg } });
   } catch (e) {
     console.error('[pos/receipt]', e?.message);

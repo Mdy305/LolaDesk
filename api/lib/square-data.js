@@ -13,6 +13,7 @@
  *        and the marketing moves worth making — each with its audience and value.
  */
 import { e164 } from './db.js';
+import { pageAll, allClients } from './all-rows.js';
 
 const DAY = 864e5;
 const KEEP_DAYS = 400, BACKFILL_DAYS = 395, WINDOW_DAYS = 31, REREAD_DAYS = 3;
@@ -42,17 +43,6 @@ export async function salesTables(){
   catch (_) { tablesOk = false; }
   return tablesOk;
 }
-async function pageAll(make, size = 1000, maxPages = 80) {
-  const out = [], seen = new Set();
-  for (let i = 0; i < maxPages; i++) {
-    const { data, error } = await make().range(i * size, i * size + size - 1);
-    if (error) throw new Error(error.message || 'read failed');
-    const fresh = (data || []).filter((r) => !seen.has(r.id) && seen.add(r.id));
-    out.push(...fresh);
-    if (!data || data.length < size || !fresh.length) break;
-  }
-  return out;
-}
 let extraCols = null;
 async function salesExtraColumns(c){
   if (extraCols != null) return extraCols;
@@ -60,7 +50,7 @@ async function salesExtraColumns(c){
   try { const { error } = await c.from('salon_sales').select('source,fee_cents').limit(1); extraCols = !error; } catch (_) { extraCols = false; }
   return extraCols;
 }
-const META_KEYS = ['v', 'tz', 'done_until', 'backfilled', 'updated_at', 'clients_at', 'client_sync'];
+const META_KEYS = ['v', 'tz', 'done_until', 'backfilled', 'updated_at', 'clients_at', 'client_sync', 'history_done'];
 
 export async function loadLedger(c, tenantId) {
   let meta = {};
@@ -95,8 +85,8 @@ async function saveLedger(c, tenantId, led) {
   const meta = Object.fromEntries(META_KEYS.filter((k) => led[k] != null).map((k) => [k, led[k]]));
   try {
     if (led.store === 'tables') {
-      const { data: cl } = await c.from('clients').select('id,preferences').eq('tenant_id', tenantId).limit(10000).then((x) => x, () => ({ data: [] }));
-      const clientOf = new Map((cl || []).filter((x) => x.preferences?.square_id).map((x) => [x.preferences.square_id, x.id]));
+      const cl = await allClients(c, tenantId, 'id,preferences').catch(() => []);
+      const clientOf = new Map(cl.filter((x) => x.preferences?.square_id).map((x) => [x.preferences.square_id, x.id]));
       const salesCols = await salesExtraColumns(c);
       const pIds = led._migrate ? Object.keys(led.payments) : [...(led._dirtyP || [])];
       const oIds = led._migrate ? Object.keys(led.orders) : [...(led._dirtyO || [])];
@@ -161,8 +151,11 @@ async function importWindow(S, integ, led, from, to, tz, locs) {
   } while (cursor && ++pages < 30);
 }
 
+/** Run `fn` over a list, `n` at a time. */
+async function inParallel(list, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) await fn(list[i++]); })); }
+
 /** Square customers → LolaDesk clients (+ their Square spend, last visit, usual service). */
-async function syncClients(c, S, integ, led, { now = Date.now(), max = 5000 } = {}) {
+async function syncClients(c, S, integ, led, { now = Date.now(), max = 50000 } = {}) {
   const tid = integ.tenant_id;
   const sqCust = [];
   let cursor = null, pages = 0;
@@ -173,44 +166,57 @@ async function syncClients(c, S, integ, led, { now = Date.now(), max = 5000 } = 
     cursor = d.cursor || null;
   } while (cursor && ++pages < Math.ceil(max / 100));
   const stats = customerStats(led, { now });
-  const { data: existing } = await c.from('clients').select('*').eq('tenant_id', tid).limit(10000).then((x) => x, () => ({ data: [] }));
+  const existing = await allClients(c, tid);   // unreadable → stop here: guessing would add everyone twice
   const byPhone = new Map(), byEmail = new Map(), bySq = new Map();
   for (const cl of existing || []) {
     if (cl.phone) byPhone.set(e164(cl.phone) || cl.phone, cl);
     if (cl.email) byEmail.set(String(cl.email).toLowerCase(), cl);
     const sid = cl.preferences?.square_id; if (sid) bySq.set(sid, cl);
   }
-  let created = 0, updated = 0;
+  let created = 0, updated = 0, shared = 0;
+  const adds = [], edits = [], current = new Set(sqCust.map((x) => x.id));
   for (const sc of sqCust) {
     const phone = e164(sc.phone_number || '') || null;
     const email = sc.email_address ? String(sc.email_address).toLowerCase() : null;
     if (!phone && !email) continue;
     const st = stats.get(sc.id) || null;
     const cl = bySq.get(sc.id) || (phone && byPhone.get(phone)) || (email && byEmail.get(email)) || null;
+    // Two Square profiles with one phone or email (a family, a duplicate): one LolaDesk client, tied to the first.
+    if (cl && cl.preferences?.square_id && cl.preferences.square_id !== sc.id && current.has(cl.preferences.square_id)) { shared++; continue; }
+    const older = cl?.preferences?.square_history || null;
     const lastIso = st?.last ? new Date(st.last + 'T17:00:00Z').toISOString() : null;
     if (!cl) {
       const row = { tenant_id: tid, first_name: sc.given_name || 'Client', last_name: sc.family_name || null, phone, email,
         lifetime_value: st ? dollars(st.spend) : 0, last_visit: lastIso, preferred_service: st?.top || null,
-        preferences: { square_id: sc.id, square_visits: st?.visits || 0, square_since: sc.created_at || null }, updated_at: new Date().toISOString() };
-      const { error } = await c.from('clients').insert(row).then((x) => x, (e) => ({ error: e }));
-      if (!error) created++;
+        preferences: { square_id: sc.id, square_visits: st?.visits || 0, square_since: sc.created_at || null }, visit_count: st?.visits || 0, updated_at: new Date().toISOString() };
+      adds.push(row);
+      if (phone) byPhone.set(phone, row); if (email) byEmail.set(email, row);
       continue;
     }
     const patch = {};
     const prefs = { ...(cl.preferences || {}) };
     if (prefs.square_id !== sc.id || prefs.square_visits !== (st?.visits || 0)) { prefs.square_id = sc.id; prefs.square_visits = st?.visits || 0; patch.preferences = prefs; }
-    if (st && dollars(st.spend) > Number(cl.lifetime_value || 0)) patch.lifetime_value = dollars(st.spend);
+    const spend = dollars((st?.spend || 0) + (older?.spend || 0)), visits = (st?.visits || 0) + (older?.visits || 0);
+    if (spend > Number(cl.lifetime_value || 0)) patch.lifetime_value = spend;
+    if (visits > Number(cl.visit_count || 0)) patch.visit_count = visits;
     if (lastIso && (!cl.last_visit || Date.parse(lastIso) > Date.parse(cl.last_visit))) patch.last_visit = lastIso;
     if (st?.top && !cl.preferred_service) patch.preferred_service = st.top;
     if ((!cl.first_name || cl.first_name === 'Client') && sc.given_name) { patch.first_name = sc.given_name; if (sc.family_name) patch.last_name = sc.family_name; }
     if (!cl.email && email) patch.email = email;
     if (Object.keys(patch).length) {
       patch.updated_at = new Date().toISOString();
-      const { error } = await c.from('clients').update(patch).eq('id', cl.id).eq('tenant_id', tid).then((x) => x, (e) => ({ error: e }));
-      if (!error) updated++;
+      edits.push([cl.id, patch]);
     }
   }
-  return { square_customers: sqCust.length, created, updated };
+  for (let i = 0; i < adds.length; i += 200) {
+    const part = adds.slice(i, i + 200);
+    const { error } = await c.from('clients').insert(part).then((x) => x, (e) => ({ error: e }));
+    if (!error) { created += part.length; continue; }
+    // One bad row refuses the whole batch: add these one at a time so only that one is left out.
+    await inParallel(part, 10, async (row) => { const r = await c.from('clients').insert(row).then((x) => x, (e) => ({ error: e })); if (!r.error) created++; });
+  }
+  await inParallel(edits, 15, async ([id, patch]) => { const r = await c.from('clients').update(patch).eq('id', id).eq('tenant_id', tid).then((x) => x, (e) => ({ error: e })); if (!r.error) updated++; });
+  return { square_customers: sqCust.length, created, updated, shared };
 }
 
 /** Per Square customer: spend (cents, 12 months), visits (distinct days), first/last day, top item. */
@@ -270,6 +276,62 @@ export async function importSquareSales(c, integ, { now = Date.now(), budgetMs =
   return { ok: !error, error, windows, backfilled: led.backfilled, payments: Object.keys(led.payments).length, orders: Object.keys(led.orders).length, clients: cl };
 }
 
+// ── Before the last 12 months: up to 6 years back, only what matters per client (spend, visits, first and last
+// visit). Kept apart from the sales tables so reports stay fast. Resumable: a month of Square at a time.
+const HISTORY_YEARS = 6;
+const histKey = (tid) => 'square_history:' + tid;
+export async function importOlderHistory(c, integ, { now = Date.now(), budgetMs = 15000 } = {}) {
+  const started = Date.now(), tid = integ.tenant_id, S = await sq();
+  const { data } = await c.from('platform_settings').select('value').eq('key', histKey(tid)).maybeSingle();
+  const edge = now - 365 * DAY, floor = now - HISTORY_YEARS * 365 * DAY;
+  // lo … hi is what has been read. It grows back to the floor, then follows the 12-month edge forward.
+  const h = data?.value?.cust ? data.value : { lo: edge, hi: edge, cust: {}, done: false };
+  const tz = integ.metadata?.tz || 'America/New_York';
+  if (h.done && edge - h.hi < 7 * DAY) return { done: true, clients: Object.keys(h.cust).length, fresh: true };
+  const locs = await locationIds(S, integ);
+  const read = async (from, to) => {
+    const seen = {}; let cursor = null, pages = 0;
+    do {
+      const q = new URLSearchParams({ begin_time: new Date(from).toISOString(), end_time: new Date(to).toISOString(), sort_order: 'ASC', limit: '100' });
+      if (locs[0]) q.set('location_id', locs[0]); if (cursor) q.set('cursor', cursor);
+      const d = await S.squareCall(integ, `/v2/payments?${q}`);
+      for (const p of d.payments || []) {
+        if (!p.customer_id || String(p.status || '').toUpperCase() !== 'COMPLETED') continue;
+        const s = (seen[p.customer_id] ||= { c: 0, d: new Set() });
+        s.c += cents(p.amount_money) - cents(p.refunded_money); s.d.add(parts(p.created_at, tz).day);
+      }
+      cursor = d.cursor || null;
+    } while (cursor && ++pages < 200);
+    if (cursor) throw new Error('too many sales in one month');
+    for (const [id, s] of Object.entries(seen)) { const days = [...s.d].sort(), x = h.cust[id] || [0, 0, null, null]; h.cust[id] = [x[0] + s.c, x[1] + days.length, !x[2] || days[0] < x[2] ? days[0] : x[2], !x[3] || days.at(-1) > x[3] ? days.at(-1) : x[3]]; }
+  };
+  let error = null;
+  try {
+    while (h.lo > floor && Date.now() - started < budgetMs) { const from = Math.max(floor, h.lo - WINDOW_DAYS * DAY); await read(from, h.lo); h.lo = from; }
+    if (h.lo <= floor) { while (h.hi < edge && Date.now() - started < budgetMs) { const to = Math.min(edge, h.hi + WINDOW_DAYS * DAY); await read(h.hi, to); h.hi = to; } h.done = true; }
+  } catch (e) { error = String(e?.message || e).slice(0, 160); }
+  const w = await c.from('platform_settings').upsert({ key: histKey(tid), value: h, updated_at: new Date(now).toISOString() }, { onConflict: 'key' });
+  if (w?.error) return { done: false, error: w.error.message };
+  let updated = 0;
+  if (h.done) {
+    const edits = [];
+    for (const cl of await allClients(c, tid, 'id,preferences,lifetime_value,last_visit,visit_count')) {
+      const x = h.cust[cl.preferences?.square_id]; if (!x) continue;
+      const old = cl.preferences.square_history;
+      if (old && old.spend === x[0] && old.visits === x[1]) continue;
+      // What the card shows already holds the last 12 months: put the older years on top, once
+      // (sales that only moved past the 12-month line are in the card already).
+      const patch = { preferences: { ...cl.preferences, square_history: { spend: x[0], visits: x[1], first: x[2], last: x[3] } },
+        ...(old ? {} : { lifetime_value: Number(cl.lifetime_value || 0) + dollars(x[0]), visit_count: Number(cl.visit_count || 0) + x[1] }) };
+      const last = x[3] ? new Date(x[3] + 'T17:00:00Z').toISOString() : null;
+      if (last && (!cl.last_visit || Date.parse(last) > Date.parse(cl.last_visit))) patch.last_visit = last;
+      edits.push([cl.id, patch]);
+    }
+    await inParallel(edits, 15, async ([id, patch]) => { const r = await c.from('clients').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id).eq('tenant_id', tid).then((z) => z, (e) => ({ error: e })); if (!r.error) updated++; });
+  }
+  return { done: h.done, error, clients: Object.keys(h.cust).length, updated, back_to: new Date(h.lo).toISOString().slice(0, 10) };
+}
+
 /** Every connected Square salon: catch up those not imported in the last 6 hours (cron, every 15 min). */
 /**
  * Once connected, everything: sales + clients, then bank deposits — matched sale by sale — and the owner
@@ -291,7 +353,12 @@ export async function syncEverything(c, integ, { now = Date.now(), budgetMs = 25
       }
     } catch (e) { deposits = { ok: false, error: String(e?.message || e).slice(0, 200) }; }
   } else deposits = { skipped: 'needs_reconnect' };
-  return { ...sales, deposits };
+  // The recent year first; then the older years, a slice per run until they're all in.
+  let history = null;
+  const left = budgetMs - (Date.now() - started);
+  if (sales.ok && sales.backfilled && left > 2000) { try { history = await importOlderHistory(c, integ, { now, budgetMs: left }); } catch (e) { history = { done: false, error: String(e?.message || e).slice(0, 160) }; } }
+  if (history?.done) { const { data } = await c.from('platform_settings').select('value').eq('key', keyOf(integ.tenant_id)).maybeSingle().then((x) => x, () => ({ data: null })); if (data?.value && !data.value.history_done) await c.from('platform_settings').update({ value: { ...data.value, history_done: true } }).eq('key', keyOf(integ.tenant_id)); }
+  return { ...sales, deposits, history };
 }
 
 export async function runSquareImports(c, { now = Date.now(), budgetMs = 30000 } = {}) {
@@ -303,7 +370,7 @@ export async function runSquareImports(c, { now = Date.now(), budgetMs = 30000 }
     const scopes = integ.metadata?.scopes;
     if (Array.isArray(scopes) && !scopes.includes('PAYMENTS_READ')) { out.push({ tenant: integ.tenant_id, skipped: 'needs_reconnect' }); continue; }
     const led = await loadLedger(c, integ.tenant_id);
-    if (led.backfilled && led.updated_at && now - Date.parse(led.updated_at) < 6 * 3600e3) { out.push({ tenant: integ.tenant_id, skipped: 'fresh' }); continue; }
+    if (led.backfilled && led.history_done && led.updated_at && now - Date.parse(led.updated_at) < 6 * 3600e3) { out.push({ tenant: integ.tenant_id, skipped: 'fresh' }); continue; }
     try { out.push({ tenant: integ.tenant_id, ...(await syncEverything(c, integ, { now, budgetMs: Math.max(5000, budgetMs - (Date.now() - started)) })) }); }
     catch (e) { out.push({ tenant: integ.tenant_id, ok: false, error: String(e?.message || e).slice(0, 200) }); }
   }
@@ -470,7 +537,7 @@ export function insightsFrom(led, { now = Date.now(), clients = [], staffNames =
 
 export async function squareInsights(c, tenant, { now = Date.now() } = {}) {
   const led = await loadLedger(c, tenant.id);
-  const { data: clients } = await c.from('clients').select('id,first_name,last_name,name,phone,status,opted_out,preferences').eq('tenant_id', tenant.id).limit(10000).then((x) => x, () => ({ data: [] }));
+  const clients = await allClients(c, tenant.id, 'id,first_name,last_name,name,phone,status,opted_out,preferences').catch(() => []);
   let staffNames = new Map();
   try { const { data: maps } = await c.from('provider_mappings').select('local_id,external_id').eq('tenant_id', tenant.id).eq('provider', 'square').eq('entity_type', 'staff'); const { data: st } = await c.from('staff').select('id,name').eq('tenant_id', tenant.id); const nm = new Map((st || []).map((s) => [s.id, s.name])); staffNames = new Map((maps || []).map((m) => [m.external_id, nm.get(m.local_id)]).filter(([, n]) => n)); } catch (_) {}
   const campaigns = await campaignResults(c, tenant.id, led, clients || [], { now });

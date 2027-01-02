@@ -151,14 +151,15 @@ export async function simulateTap(tenant, readerId) {
 export async function markPosPaid(c, pi) {
   if (!c || !pi?.id) return;
   const ch = pi.latest_charge && typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
-  try {
-    await c.from('pos_transactions').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('stripe_id', pi.id).neq('status', 'paid');
-  } catch (_) {}
+  const { settleSale } = await import('./register.js');
+  const last4 = (ch?.payment_method_details?.card_present || ch?.payment_method_details?.card)?.last4 || null;
+  await settleSale(c, { saleId: pi.metadata?.sale_id || null, stripeId: pi.id, patch: last4 ? { card_last4: last4 } : {} });
+  const how = pi.metadata?.payment_method === 'link' ? 'pos_link' : pi.metadata?.payment_method === 'saved' ? 'pos_saved_card' : 'pos_card';
   try {
     await c.from('payments').upsert({
-      tenant_id: pi.metadata?.tenant_id, stripe_id: pi.id, kind: 'charge', sub_kind: 'pos_card', status: 'succeeded',
+      tenant_id: pi.metadata?.tenant_id, stripe_id: pi.id, kind: 'charge', sub_kind: how, status: 'succeeded',
       amount: pi.amount_received || pi.amount || 0, currency: pi.currency || 'usd', stripe_fee: pi.application_fee_amount || 0,
-      card_brand: ch?.payment_method_details?.card_present?.brand || null, card_last4: ch?.payment_method_details?.card_present?.last4 || null,
+      card_brand: (ch?.payment_method_details?.card_present || ch?.payment_method_details?.card)?.brand || null, card_last4: last4,
       receipt_url: ch?.receipt_url || null, description: pi.description || null, client_id: pi.metadata?.client_id || null, metadata: pi.metadata || {}, at_risk: false,
     }, { onConflict: 'stripe_id' });
   } catch (_) {}

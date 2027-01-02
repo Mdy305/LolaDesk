@@ -102,9 +102,10 @@ export const OWNER_TOOLS = [
   fn('verify_deposits', "Check that every card sale really reached the salon's bank: Square payouts matched sale by sale — what's in the bank, what's on its way, Square fees, refunds, cash kept apart, and anything missing, failed or not adding up. Use for 'did all my money arrive', 'check my deposits', 'payouts', 'was I paid', 'reconcile', 'bank transfers'.", {
     days: { type: 'integer', description: 'Period in days: 30 (default), 90 or 365.' },
   }),
+  fn('membership_report', "The salon's paid client memberships: how many members, monthly income, failed payments, who is leaving, and the join link. Use for 'how many members do I have', 'membership income', 'whose membership payment failed', 'send me the membership link'."),
   fn('open_questions', "The questions clients asked this month that Lola couldn't answer. Use for 'what did clients ask that you didn't know', 'what should I teach you'."),
   fn('support_status', "The owner's help requests to LolaDesk and the team's answers. Use for 'did support answer', 'my tickets', 'any news from LolaDesk'."),
-  fn('open_page', 'Open a page of LolaDesk for the owner.', { page: { type: 'string', enum: ['business', 'deposits', 'calendar', 'dashboard', 'clients', 'calls', 'inbox', 'revenue', 'settings', 'growth', 'reviews', 'team', 'services', 'banking', 'pos', 'marketing'] } }, ['page']),
+  fn('open_page', 'Open a page of LolaDesk for the owner.', { page: { type: 'string', enum: ['business', 'memberships', 'deposits', 'calendar', 'dashboard', 'clients', 'calls', 'inbox', 'revenue', 'settings', 'growth', 'reviews', 'team', 'services', 'banking', 'pos', 'marketing'] } }, ['page']),
 ];
 for (const m of SETUP_MODULES) for (const t of m.SETUP_TOOLS || []) if (!OWNER_TOOLS.some((x) => x.function.name === t.function.name)) OWNER_TOOLS.push(t);
 const setupModuleFor = (name) => SETUP_MODULES.find((m) => (m.SETUP_TOOLS || []).some((t) => t.function.name === name)) || null;
@@ -123,7 +124,7 @@ export function supportFollowUp(messages, text) {
 const NEEDS_CONFIRM = new Set(['contact_support', 'block_time', 'unblock_time', 'confirm_appointments', 'launch_campaign', 'text_client', 'text_clients_segment', 'call_client', 'cancel_booking', 'reschedule_booking', 'mark_no_show', 'fill_gap']);
 
 const PAGES = {
-  business: '/insights', deposits: '/deposits', calendar: '/calendar', dashboard: '/dashboard', clients: '/clients', calls: '/calls', inbox: '/inbox',
+  business: '/insights', memberships: '/memberships', deposits: '/deposits', calendar: '/calendar', dashboard: '/dashboard', clients: '/clients', calls: '/calls', inbox: '/inbox',
   revenue: '/revenue', settings: '/settings', growth: '/growth-os', reviews: '/reviews', team: '/team',
   services: '/services', banking: '/banking', pos: '/pos', marketing: '/campaigns',
 };
@@ -404,6 +405,15 @@ async function runOwnerToolInner({ tenant, name, args = {}, req }) {
       case 'teach_lola': {
         const { teachLola } = await import('./knowledge-gaps.js');
         return teachLola(c, tenant, { question: args.question, answer: args.answer });
+      }
+
+      case 'membership_report': {
+        const M = await import('./memberships.js');
+        const [r, plans] = await Promise.all([M.membershipReport(c, tenant.id), M.activePlans(c, tenant.id)]);
+        const nav = { suggestions: ['Open memberships'] };
+        if (!plans.length && !r.count) return { ok: true, say: 'You don’t have a membership yet. Open Memberships, pick what’s included and a price, and clients can join from your link.', ...nav };
+        const failed = r.members.filter((m) => m.status === 'past_due').slice(0, 3).map((m) => m.contact?.name).filter(Boolean);
+        return { ok: true, say: `You have ${r.count} member${r.count === 1 ? '' : 's'}, worth ${M.usd(r.monthly_cents)} a month.${r.past_due ? ` ${r.past_due} payment${r.past_due === 1 ? '' : 's'} failed${failed.length ? ` (${failed.join(', ')})` : ''}; I texted them a link to update their card.` : ''}${r.leaving ? ` ${r.leaving} ${r.leaving === 1 ? 'is' : 'are'} leaving at the end of their paid time.` : ''} Clients join here: ${M.joinUrl(tenant)}`, memberships: { count: r.count, monthly_cents: r.monthly_cents, past_due: r.past_due, leaving: r.leaving }, ...nav };
       }
 
       case 'verify_deposits': {

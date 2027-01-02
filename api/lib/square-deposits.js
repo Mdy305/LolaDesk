@@ -153,7 +153,7 @@ export async function reconcile(c, tenant, { days = 90, now = Date.now() } = {})
       pageAll(() => c.from('salon_payouts').select('*').eq('tenant_id', tenant.id).eq('provider', 'square').gte('created_ext', new Date(now - (days + 40) * DAY).toISOString())),
       pageAll(() => c.from('salon_payout_entries').select('id,external_id,payout_ref,entry_type,effective_at,gross_cents,fee_cents,net_cents,payment_ref').eq('tenant_id', tenant.id).eq('provider', 'square').gte('effective_at', new Date(now - (days + 40) * DAY).toISOString())),
     ]);
-    const { data: cl } = await c.from('clients').select('name,first_name,last_name,preferences').eq('tenant_id', tenant.id).limit(10000).then((x) => x, () => ({ data: [] }));
+    const { allClients } = await import('./all-rows.js'); const cl = await allClients(c, tenant.id, 'id,name,first_name,last_name,preferences').catch(() => []);
     const names = new Map((cl || []).filter((x) => x.preferences?.square_id).map((x) => [x.preferences.square_id, x.name || [x.first_name, x.last_name].filter(Boolean).join(' ')]));
     const meta = await getMeta(c, tenant.id);
     return { ...reconcileRows({ sales, payouts, entries, now, days, names }), synced_at: meta.updated_at || null, backfilled: !!meta.backfilled };
