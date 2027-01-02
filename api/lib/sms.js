@@ -18,6 +18,11 @@ import { decideTouch, recordTouch } from './conductor.js';
 // The historical alias: every pre-existing call site imports `sendSMS`.
 export { sendSms as sendSMS };
 
+/** Telnyx needs the messaging profile on WhatsApp sends from a number that can't text (Meta's WhatsApp-only numbers). */
+async function waProfile() {
+  try { const { messagingProfileId } = await import('./telnyx-account.js'); const id = await messagingProfileId(_smsDb()); return id ? { messaging_profile_id: id } : {}; } catch { return {}; }
+}
+
 async function _sendSmsCore({
   from, to, text, profileId, tenantId,
   skipOptOut = false, type = 'SMS', channel = 'sms', mediaUrls = null,
@@ -38,6 +43,7 @@ async function _sendSmsCore({
     // Documented WhatsApp route: POST /messages/whatsapp with type WHATSAPP.
     payload.type = 'WHATSAPP';
     payload.whatsapp_message = { type: 'text', text: { body: text } };
+    Object.assign(payload, profileId ? { messaging_profile_id: profileId } : await waProfile());
   } else {
     payload.text = text;
     if (profileId) payload.messaging_profile_id = profileId;
@@ -178,7 +184,7 @@ export async function sendWhatsAppTemplate({ from, to, tenantId, tenant, templat
   const r = await fetch('https://api.telnyx.com/v2/messages/whatsapp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.TELNYX_API_KEY}` },
-    body: JSON.stringify({ from: fromE, to: toE, type: 'WHATSAPP', whatsapp_message: { type: 'template', template: t } }),
+    body: JSON.stringify({ from: fromE, to: toE, type: 'WHATSAPP', whatsapp_message: { type: 'template', template: t }, ...(await waProfile()) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || (Array.isArray(j?.errors) && j.errors.length)) {

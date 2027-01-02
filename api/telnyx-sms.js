@@ -51,13 +51,19 @@ async function firstTime(id){
 const STOP=['stop','stopall','unsubscribe','cancel','end','quit'];
 const START=['start','unstop'];   // not 'yes' — clients answer offers with yes
 const HELP=['help','info'];
+// WhatsApp's words live in payload.body (text, a tapped button, a caption), not payload.text.
+const waText=(b)=>{ const t=b?.text; return String((typeof t==='string'?t:t?.body) || b?.button?.text || b?.interactive?.button_reply?.title || b?.interactive?.list_reply?.title || b?.image?.caption || b?.video?.caption || b?.document?.caption || ''); };
+const num=(x)=>typeof x==='string'?x:(x?.phone_number||'');
 const kw=(t,l)=>l.includes(String(t||'').trim().toLowerCase());
 
 function extract(raw){
   if(raw.data?.event_type==='message.received'){
     const p=raw.data.payload||{};
     const mediaUrls = Array.isArray(p.media) ? p.media.map(m=>m?.url).filter(Boolean) : [];
-    return { inbound:true, from:p.from?.phone_number||'', to:(Array.isArray(p.to)?p.to[0]?.phone_number:p.to?.phone_number)||'', text:p.text||'', type:p.type||'SMS', mediaUrls };
+    const wa=String(p.type||'').toUpperCase()==='WHATSAPP', b=p.body&&typeof p.body==='object'?p.body:null;
+    // Edits, deletions and emoji reactions are not new messages to answer.
+    const quiet=wa && ['edit','revoke','reaction'].includes(String(b?.type||'').toLowerCase());
+    return { inbound:true, quiet, from:num(p.from)||(wa?num(b?.from):''), to:num(Array.isArray(p.to)?p.to[0]:p.to), text:p.text||(wa?waText(b):''), type:p.type||'SMS', mediaUrls };
   }
   return { inbound:true, from:raw.From||raw.from||'', to:raw.To||raw.to||'', text:raw.Body||raw.text||'', type: 'SMS', mediaUrls: [] };
 }
@@ -127,6 +133,7 @@ async function handleText(raw,res,noteEvent,signed=false){
 
   // Delivery receipts (message.sent / message.finalized …) are not texts to answer.
   if(raw?.data?.event_type && raw.data.event_type !== 'message.received') return res.status(200).json({ ok:true, ignored: raw.data.event_type });
+  if(body.quiet) return res.status(200).json({ ok:true, ignored:'not a new message' });
   if(!body.from || !body.to) return res.status(200).json({ ok:true, ignored:'no sender' });
   const evId = raw?.data?.payload?.id || raw?.data?.id || null;
   if(!(await firstTime(evId))) return res.status(200).json({ ok:true, duplicate:true });

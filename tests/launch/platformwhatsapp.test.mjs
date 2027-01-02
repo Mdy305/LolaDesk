@@ -2,6 +2,7 @@
 process.env.SUPABASE_URL = 'https://fake.supabase.co'; process.env.SUPABASE_SERVICE_KEY = 'k'; process.env.TELNYX_API_KEY = 'tk'; process.env.TELNYX_MESSAGING_PROFILE_ID = 'mp-lola';
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const CARE = '+17625550243', SALON = '+13055550100', SPARE = '+19295550001', OWNER = '+13055559999', GUEST = '+13055558888';
+const META = '+15559385942'; let hook = {}, hookSaves = 0;
 let numbers = [CARE, SALON, SPARE], live = [], refuse = false; const sent = [], made = [];
 globalThis.fetch = async (url, init = {}) => {
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json' } });
@@ -9,9 +10,10 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.hostname !== 'api.telnyx.com') return J({ data: [] });
   const p = u.pathname.replace('/v2', '');
   if (p === '/whatsapp/business_accounts') return J({ data: [{ id: 'w1', name: 'LolaDesk', status: 'ACTIVE' }] });
+  if (p === '/whatsapp/business_accounts/w1/settings') { if (m === 'PATCH') { hook = { ...hook, ...b }; hookSaves++; } return J({ data: hook }); }
   if (p === '/whatsapp/phone_numbers') return J({ data: numbers.map((n) => ({ phone_number: n })) });
   if (p === '/whatsapp/message_templates') { if (m === 'POST') { made.push(b.name); const t = { id: 'tp-' + b.name, name: b.name, language: b.language, category: b.category, status: 'PENDING' }; live.push(t); return J({ data: t }); } return J({ data: live }); }
-  if (p === '/phone_numbers/actions/verify_ownership') return J({ data: { found: b.phone_numbers.map((n) => ({ phone_number: n, id: 'pn' + n.slice(-4) })) } });
+  if (p === '/phone_numbers/actions/verify_ownership') return J({ data: { found: b.phone_numbers.filter((n) => n !== META).map((n) => ({ phone_number: n, id: 'pn' + n.slice(-4) })) } });
   if (p.endsWith('/messaging')) return J({ data: { messaging_profile_id: 'mp-lola' } });
   if (p.startsWith('/messages')) { if (refuse && b.type === 'WHATSAPP') return J({ errors: [{ detail: 'refused' }] }, 400); sent.push(b); return J({ data: { id: 'm' + sent.length } }); }
   return J({ data: [] });
@@ -138,4 +140,28 @@ r = await notifyOwner(T.tenants[0], 'Maya · text: "hi"', { email: false });
 ok(sent.length === 1 && sent[0].from === SALON, 'an owner who said no still hears it from the salon’s own line');
 const { routeOwnerIntent } = await import(P + 'lib/owner-intents.js');
 ok(routeOwnerIntent('tell support my texts are not arriving')?.tool === 'contact_support', '“tell support …” goes to the LolaDesk team');
+// ── Meta's WhatsApp-only number (+1 555…): not a Telnyx phone number, so nothing about it can be taken for granted ──
+T.platform_settings = T.platform_settings.filter((x) => x.key !== 'platform_whatsapp'); numbers = [CARE, SALON, META]; hook = { webhook_url: 'https://someone-else.example/wa', webhook_enabled: true };
+r = await wa.ensureWabaWebhook('w1');
+ok(!r.ok && r.reason === 'goes_elsewhere' && hook.webhook_url.includes('someone-else'), 'the nightly check never replaces an address someone else set');
+r = await wa.choosePlatformNumber(c, META);
+ok(r.ok && r.messaging_profile.whatsapp_only && r.webhook.ok && /\/api\/telnyx-sms$/.test(hook.webhook_url) && hook.webhook_enabled === true, '“Use for LolaDesk” points its WhatsApp messages at Lola');
+let line = await pw.platformWhatsApp(c);
+ok(line.number === META && line.hears && line.sends && line.ready && !line.problem, 'and it shows as fully connected');
+const saves = hookSaves; await wa.syncWhatsApp(c, { force: true }); ok(hookSaves === saves, 'checking again changes nothing');
+numbers = [CARE, SALON];
+const { handleVerifiedText } = await import(P + 'telnyx-sms.js');
+const arrive = async (id, body, to = META) => { let out; const res = { status: () => res, json: (o) => { out = o; return res; }, setHeader() {}, end: () => res }; await handleVerifiedText({ data: { id: 'e' + id, event_type: 'message.received', payload: { id, type: 'WHATSAPP', from: { phone_number: GUEST }, to, body } } }, res, { signed: true }); return out; };
+sent.length = 0;
+r = await arrive('wa1', { type: 'text', text: { body: 'How much is LolaDesk?' } });
+const back = sent.find((x) => x.to === GUEST);
+ok(r.handled === 'care_text' && back?.from === META && back.type === 'WHATSAPP' && back.messaging_profile_id === 'mp-lola', 'a real WhatsApp message arrives → Lola answers from the same number, with the messaging profile Telnyx needs');
+ok(JSON.stringify([T.messages, T.support_tickets, T.conversations]).includes('How much is LolaDesk?') , 'and she read the words');
+sent.length = 0;
+for (const type of ['edit', 'revoke', 'reaction']) await arrive('wa-' + type, { type, [type]: {} });
+ok(!sent.length, 'edits, deletions and reactions get no answer');
+await wa.syncTemplateStatuses(c); await pw.saveOwnerWhatsApp(c, 't1', { on: true, phone: OWNER });
+T.platform_settings = T.platform_settings.filter((x) => !x.key.startsWith('wa_seen')); T.messages = []; T.conversations = []; T.support_tickets = []; sent.length = 0;
+r = await notifyOwner(T.tenants[0], 'Your payment did not go through.', { email: false, platform: true });
+ok(sent.at(-1)?.whatsapp_message?.type === 'template' && sent.at(-1).messaging_profile_id === 'mp-lola', 'notices by template carry the profile too');
 process.exit(fails ? 1 : 0);
