@@ -98,6 +98,10 @@ function ownerMobile(tenant) { return e164(tenant?.operator_phone || tenant?.own
 async function textOwner(tenant, text, from = null) {
   const to = ownerMobile(tenant);
   if (!to) return { skipped: true, reason: 'no_owner_phone' };
+  if (!from) {   // a test from the salon's own line must use that line; everything else may come from LolaDesk's WhatsApp
+    const wa = await (await import('../platform-whatsapp.js')).noticeOwner(db(), tenant, to, text);
+    if (wa.sent) return { sent: true, whatsapp: true };
+  }
   return safe(sendSms({ tenantId: tenant.id, tenant, ...(from ? { from } : {}), to, text, skipOptOut: true }), { skipped: true, reason: 'error' });
 }
 

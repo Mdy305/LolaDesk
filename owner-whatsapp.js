@@ -44,10 +44,10 @@
     let body;
     if (s.on) {
       const say = s.stopped ? 'You replied STOP, so nothing is being sent. Text START to ' + esc(fmt(s.line) || 'LolaDesk') + ' to turn it back on.'
-        : 'LolaDesk will reach you at ' + esc(fmt(s.phone)) + '.' + (s.line ? '' : ' Our WhatsApp line is opening soon. Until then you’ll get normal texts.');
-      body = '<div class="owa-top">' + ICON + '<div><h3>WhatsApp updates are on</h3><p>' + say + '</p></div></div><div class="owa-row">' + open + (ask ? '<button type="button" class="owa-no" data-x="close">Done</button>' : '<button type="button" class="owa-no" data-x="off">Turn off</button>') + '</div>';
+        : s.line ? 'Messages come to ' + esc(fmt(s.phone)) + '.' : 'Lola will message ' + esc(fmt(s.phone)) + ' when our WhatsApp line opens. Until then you’ll get normal texts.';
+      body = '<div class="owa-top">' + ICON + '<div><h3>' + (s.line ? 'Your Lola is on WhatsApp' : 'WhatsApp is saved') + '</h3><p>' + say + '</p></div></div><div class="owa-row">' + open + (ask ? '<button type="button" class="owa-no" data-x="close">Done</button>' : '<button type="button" class="owa-no" data-x="off">Turn off</button>') + '</div>';
     } else {
-      body = '<div class="owa-top">' + ICON + '<div><h3>Get LolaDesk updates on WhatsApp</h3><p>Payment, trial and phone number notices, and help when you need it.</p></div></div>'
+      body = '<div class="owa-top">' + ICON + '<div><h3>Your Lola, on WhatsApp</h3><p>Client messages and account notices come to you in one chat. Reply to ask Lola about your day, your clients or LolaDesk.</p></div></div>'
         + '<div class="owa-row"><input type="tel" inputmode="tel" autocomplete="tel" aria-label="Your cell number" placeholder="(305) 555-0123" value="' + esc(fmt(s.phone)) + '"/><button type="button" class="owa-yes" data-x="on">Turn on</button>' + (ask ? '<button type="button" class="owa-no" data-x="off">No thanks</button>' : open) + '</div>'
         + '<p class="owa-fine">By turning this on you agree to get WhatsApp messages from LolaDesk. Reply STOP any time.' + (ask ? '' : ' If it’s off, you still get important notices by text and email.') + '</p>';
     }

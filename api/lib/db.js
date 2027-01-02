@@ -127,6 +127,22 @@ export async function getTenantByOperatorPhone(fromNumber){
   return live[0];
 }
 
+/** Every salon this cell is the owner of, one row per salon (duplicate rows of a salon count once), oldest first. */
+export async function getTenantsByOperatorPhone(fromNumber){
+  const c = db(), phone = e164(fromNumber);
+  if(!c || !phone) return [];
+  const { data, error } = await c.from('tenants').select('*').eq('operator_phone', phone).limit(10);
+  if(error || !data) return [];
+  const score = (t) => (t.subscription_status === 'active' ? 4 : 0) + (t.status === 'active' ? 2 : 0) + (t.stripe_subscription_id ? 1 : 0);
+  const best = new Map();
+  for(const t of data){
+    if(!t?.id || t.id === DEMO_TENANT_ID) continue;
+    const key = e164(t.phone_number) || ('id:' + t.id), had = best.get(key);
+    if(!had || score(t) > score(had)) best.set(key, t);
+  }
+  return [...best.values()].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.id).localeCompare(String(b.id)));
+}
+
 /** Same salon? (same row, or duplicate rows of one salon sharing its line). */
 export function sameSalon(a, b){
   if(!a || !b) return false;

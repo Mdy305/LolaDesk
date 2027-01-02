@@ -95,7 +95,8 @@ export async function turnedAway(c, tenant, { channel = 'voice', caller = '', se
     const who = caller ? prettyPhone(caller) : (channel === 'widget' ? 'A client on your website' : 'A caller');
     const what = [service, when].filter(Boolean).join(', ');
     const body = `Lola here. ${who} just tried to book${what ? ` (${what})` : ''} and I couldn't take it — your LolaDesk trial has ended. I told them you'd call back. Keep me booking for you: ${keepLolaLink()}`;
-    const r = await sendSms({ tenant, to, body });
+    const wa = await platformNotice(tenant, to, body);
+    const r = wa.sent ? wa : await sendSms({ tenant, to, body });
     if (r && !r.skipped && !r.error) {
       out.texted = true;
       await setMem(c, tenant.id, 'paywall_texted', { at: now.toISOString() });
@@ -152,12 +153,9 @@ export async function runTrialReminders(c, { now = new Date() } = {}) {
 
 async function platformNotice(tenant, to, text) {
   try {
-    const { sendPlatformWhatsApp, ownerWhatsApp } = await import('./platform-whatsapp.js');
+    const { noticeOwner } = await import('./platform-whatsapp.js');
     const { db } = await import('./db.js');
-    const { normalizeE164 } = await import('./telnyx-client.js');
-    const yes = await ownerWhatsApp(db(), tenant.id);   // only owners who said yes, on that very number
-    if (!yes?.on || yes.phone !== normalizeE164(to || '')) return { sent: false, reason: 'no_permission' };
-    return await sendPlatformWhatsApp(db(), { to, text, name: tenant.name });
+    return await noticeOwner(db(), tenant, to, text);
   } catch (_) { return { sent: false }; }
 }
 
@@ -173,10 +171,10 @@ export async function notifyOwner(tenant, text, { subject = 'Your LolaDesk accou
     try {
       const to = ownerPhone(tenant);
       if (to) {
-        // platform: news from LolaDesk itself (payment, trial, number) comes from LolaDesk's own WhatsApp.
-        if (platform) { const r = await platformNotice(tenant, to, text); if (r.sent) { out.texted = true; out.whatsapp = true; } }
-        // Client messages: WhatsApp first when the salon has it (no 10DLC wait, no carrier filtering); SMS is the backup.
-        // LolaDesk news never takes this way: without the owner's yes it is a normal text.
+        // Owners who said yes get everything in one chat: LolaDesk's WhatsApp, where their own Lola answers.
+        const wa = await platformNotice(tenant, to, text); if (wa.sent) { out.texted = true; out.whatsapp = true; }
+        // Otherwise client messages try the salon's own WhatsApp, then a text. Account news (platform) goes
+        // straight to a text: no WhatsApp from us without the owner's yes.
         if (!out.texted && !platform) try {
           const { sendOwnerWhatsApp } = await import('./whatsapp-setup.js');
           const { db } = await import('./db.js');

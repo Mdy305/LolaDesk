@@ -98,7 +98,7 @@ await care.handleCareText(db(), { to: '+13055559999', from: '+17865551234', text
 const n = smsOut.length;
 h = await care.handleCareText(db(), { to: '+13055559999', from: '+17865551234', text: 'hello?' }, { send, notify });
 ok(h.handled === 'care_opted_out' && smsOut.length === n, 'STOP is honoured: no more texts');
-ok(/import \{ handleCareText \}/.test(R('api/telnyx-sms.js')), 'inbound texts reach the support line first');
+ok(/import \{ handleCareText\b/.test(R('api/telnyx-sms.js')), 'inbound texts reach the support line first');
 
 // Lola's tool on a call
 r = await call('customer-care.js', { method: 'POST', query: { action: 'ticket', k: 'wrong' }, body: { issue: 'x' } });

@@ -119,7 +119,7 @@ export function routeOwnerIntent(input) {
 
   // ── LolaDesk support (before "text …", so "text support that …" never texts a client named Support) ──
   if (/\b(my (?:support |help )?(?:tickets?|requests?)|support (?:tickets?|status)|ticket status|did (?:support|loladesk|the (?:loladesk )?team) (?:reply|answer|respond|write back|get back)|any (?:reply|answer|news|word) from (?:support|loladesk|the (?:loladesk )?team))\b/.test(t)) return { tool: 'support_status', args: {} };
-  const help = raw.match(/^(?:contact|email|message|text|tell|ask|ping|write to)\s+(?:the\s+)?(?:loladesk\s+)?(?:support|help desk|loladesk team|loladesk)(?:\s+team)?(?:\s*(?:that|about|saying|to say|:|,|-|–)\s*(.+))?$/i)
+  const help = raw.match(/^(?:contact|email|message|text|tell|ask|ping|write to)\s+(?:the\s+)?(?:loladesk\s+)?(?:support|help desk|loladesk team|loladesk)(?:\s+team)?(?:(?:\s*(?:that\b|about\b|saying\b|to say\b|:|,|-|–)\s*|\s+)(.+))?$/i)
     || raw.match(/^(?:open|create|file|start)\s+(?:a\s+)?(?:support\s+|help\s+)?ticket(?:\s*(?:about|for|saying|that|:|,|-|–)\s*(.+))?$/i)
     || raw.match(/^report\s+(?:a\s+|this\s+)?(?:bug|problem|issue)(?:\s+(?:to loladesk|to support))?(?:\s*(?:about|that|:|,|-|–)\s*(.+))?$/i);
   if (help) return { tool: 'contact_support', args: { message: (help[1] || '').trim() } };
