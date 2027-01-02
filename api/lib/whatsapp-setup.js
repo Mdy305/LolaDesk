@@ -15,7 +15,7 @@
  * Sending: inside 24h of the client's last WhatsApp message → free text; outside it →
  * an APPROVED template only (planWhatsApp); no approved template → the text goes by SMS.
  */
-import { telnyxRequest, telnyxData, normalizeE164 } from './telnyx-client.js';
+import { telnyxRequest, telnyxData, normalizeE164, appUrl } from './telnyx-client.js';
 import { logUsage } from './db.js';
 import { saveChannelRow } from './channel-store.js';
 
@@ -68,8 +68,9 @@ export async function wabaNumbers() {
     let nums = [];
     try { nums = list(await telnyxRequest('/whatsapp/phone_numbers', { query: { waba_id: w.id }, timeoutMs: 10000 })); } catch (_) { nums = []; }
     for (const n of nums) {
-      const phone = normalizeE164(n.phone_number); if (!phone) continue;
-      out.push({ phone_number: phone, waba_id: w.id, meta_waba_id: w.waba_id || null, waba_name: w.name || null, waba_status: w.status || null, number_id: n.number_id || null, quality_rating: n.quality_rating || null, messaging_limit_tier: n.messaging_limit_tier || null });
+      const phone = normalizeE164(n.phone_number); if (!phone || out.some((x) => x.phone_number === phone)) continue;
+      if (n.waba_id && ![w.id, w.waba_id].map(String).includes(String(n.waba_id))) continue;   // it belongs to another account in the list
+      out.push({ phone_number: phone, waba_id: w.id, meta_waba_id: w.waba_id || null, waba_name: w.name || null, waba_status: w.status || null, number_id: n.number_id || n.phone_number_id || null, quality_rating: n.quality_rating || null, messaging_limit_tier: n.messaging_limit_tier || null });
     }
   }
   return { wabas: wabas.map((w) => ({ id: w.id, waba_id: w.waba_id || null, name: w.name || null, status: w.status || null })), numbers: out };
@@ -98,12 +99,29 @@ export async function ensureOnMessagingProfile(c, phone) {
     const mp = await messagingProfileId(c);
     if (!mp) return { ok: false, reason: 'no_messaging_profile' };
     const v = telnyxData(await telnyxRequest('/phone_numbers/actions/verify_ownership', { method: 'POST', body: { phone_numbers: [phone] }, timeoutMs: 8000 }));
-    const found = (v && Array.isArray(v.found) ? v.found : []).find((f) => normalizeE164(f.phone_number) === phone) || (v && v.found && v.found[0]);
-    if (!found || !found.id) return { ok: false, reason: 'not_on_account' };
+    const found = (v && Array.isArray(v.found) ? v.found : []).find((f) => normalizeE164(f.phone_number) === phone) ;
+    // On our WhatsApp account but not a Telnyx phone number: Meta's WhatsApp-only kind. Nothing to attach; sends carry the profile.
+    if (!found || !found.id) return { ok: true, healed: false, whatsapp_only: true };
     const m = telnyxData(await telnyxRequest('/phone_numbers/' + encodeURIComponent(found.id) + '/messaging', { timeoutMs: 8000 }));
     if (m && m.messaging_profile_id === mp) return { ok: true, healed: false };
     await telnyxRequest('/phone_numbers/' + encodeURIComponent(found.id) + '/messaging', { method: 'PATCH', body: { messaging_profile_id: mp }, timeoutMs: 8000 });
     return { ok: true, healed: true };
+  } catch (e) { return { ok: false, reason: String(e?.message || e).slice(0, 160) }; }
+}
+
+// ── (c2) What people write on WhatsApp reaches Lola: the address is a setting of the WhatsApp Business Account ──
+export const waWebhook = () => appUrl() + '/api/telnyx-sms';
+const oursUrl = (u) => { try { const a = new URL(u), b = new URL(appUrl()); return a.hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, '') && /^\/api\/(telnyx-sms|webhooks\/whatsapp)\/?$/.test(a.pathname); } catch (_) { return false; } };
+/** An address someone else set is only replaced when the operator chose the number (takeOver). */
+export async function ensureWabaWebhook(wabaId, { takeOver = false } = {}) {
+  try {
+    const path = '/whatsapp/business_accounts/' + encodeURIComponent(wabaId) + '/settings';
+    const now = telnyxData(await telnyxRequest(path, { timeoutMs: 8000 })) || {};
+    if (oursUrl(now.webhook_url) && now.webhook_enabled !== false) return { ok: true, healed: false };
+    if (now.webhook_url && !oursUrl(now.webhook_url) && !takeOver) return { ok: false, reason: 'goes_elsewhere', url: now.webhook_url };
+    await telnyxRequest(path, { method: 'PATCH', body: { webhook_enabled: true, webhook_url: waWebhook(), webhook_failover_url: waWebhook() }, timeoutMs: 8000 });
+    const after = telnyxData(await telnyxRequest(path, { timeoutMs: 8000 })) || {};
+    return oursUrl(after.webhook_url) && after.webhook_enabled !== false ? { ok: true, healed: true, replaced: now.webhook_url || null } : { ok: false, reason: 'not_saved' };
   } catch (e) { return { ok: false, reason: String(e?.message || e).slice(0, 160) }; }
 }
 
@@ -167,14 +185,15 @@ async function markRequestDone(c, tenantId) {
   try { await c.from('tenant_channels').update({ status: 'done', updated_at: new Date().toISOString() }).eq('channel', 'whatsapp_request').eq('account_id', String(tenantId)); } catch (_) {}
 }
 /** LolaDesk's own line: its support number, or the one the operator picked. Never a salon's. */
-async function connectPlatform(c, n, { force = false } = {}) {
+async function connectPlatform(c, n, { force = false, takeOver = false } = {}) {
   const { platformWhatsApp, savePlatformWhatsApp } = await import('./platform-whatsapp.js');
   const prev = await platformWhatsApp(c);
-  if (!force && prev && prev.number === n.phone_number && prev.waba_id === n.waba_id && prev.ready) return { number: n.phone_number, settled: true };
+  if (!force && prev && prev.number === n.phone_number && prev.waba_id === n.waba_id && prev.ready && prev.hears) return { number: n.phone_number, settled: true };
   const profile = await ensureOnMessagingProfile(c, n.phone_number);
+  const hears = await ensureWabaWebhook(n.waba_id, { takeOver });
   const templates = await ensureTemplates(c, { wabaId: n.waba_id, templates: PLATFORM_TEMPLATES });
-  await savePlatformWhatsApp(c, { number: n.phone_number, waba_id: n.waba_id, name: n.waba_name || null, ready: !!profile.ok && !templates.failed.length, connected_at: prev?.number === n.phone_number ? prev.connected_at : new Date().toISOString() });
-  return { number: n.phone_number, messaging_profile: profile, templates };
+  await savePlatformWhatsApp(c, { number: n.phone_number, waba_id: n.waba_id, name: n.waba_name || null, ready: !!profile.ok && !templates.failed.length, hears: !!hears.ok, sends: !!profile.ok, problem: (!hears.ok && hears.reason) || (!profile.ok && profile.reason) || null, connected_at: prev?.number === n.phone_number ? prev.connected_at : new Date().toISOString() });
+  return { number: n.phone_number, messaging_profile: profile, webhook: hears, templates };
 }
 /** Admin → Channels: "Use for LolaDesk" on a WhatsApp number no salon owns. */
 export async function choosePlatformNumber(c, phone) {
@@ -183,7 +202,7 @@ export async function choosePlatformNumber(c, phone) {
   const n = matchNumbers(found.numbers, map).find((x) => x.phone_number === want);
   if (!n) return { ok: false, error: 'That number isn’t on a WhatsApp Business Account in Telnyx yet.' };
   if (n.tenant_id || n.conflict) return { ok: false, error: 'A salon uses that number. LolaDesk needs one of its own.' };
-  return { ok: true, ...(await connectPlatform(c, n, { force: true })) };
+  return { ok: true, ...(await connectPlatform(c, n, { force: true, takeOver: true })) };
 }
 
 /** (a)+(b)+(c)+(d): every WABA number → its one salon. tenantId limits it to one salon. */
@@ -224,11 +243,12 @@ export async function syncWhatsApp(c, { tenantId = null, createTemplates = true,
     await markRequestDone(c, n.tenant_id);
     if (settled) { res.matched.push({ tenant_id: n.tenant_id, phone_number: n.phone_number, waba_id: n.waba_id, settled: true }); continue; }
     const profile = await ensureOnMessagingProfile(c, n.phone_number);
+    const hears = await ensureWabaWebhook(n.waba_id);
     const templates = createTemplates ? await ensureTemplates(c, { wabaId: n.waba_id, tenantId: n.tenant_id }) : null;
-    if (templates && !templates.failed.length && profile.ok) {
+    if (templates && !templates.failed.length && profile.ok && hears.ok) {
       try { await c.from('tenant_channels').update({ meta: { waba_id: n.waba_id, meta_waba_id: n.meta_waba_id, waba_name: n.waba_name, number_id: n.number_id, quality_rating: n.quality_rating, messaging_limit_tier: n.messaging_limit_tier, synced_at: now, templates_ensured: true } }).eq('channel', 'whatsapp').eq('account_id', n.phone_number); } catch (_) {}
     }
-    res.matched.push({ tenant_id: n.tenant_id, phone_number: n.phone_number, waba_id: n.waba_id, messaging_profile: profile, templates });
+    res.matched.push({ tenant_id: n.tenant_id, phone_number: n.phone_number, waba_id: n.waba_id, messaging_profile: profile, webhook: hears, templates });
   }
   return res;
 }

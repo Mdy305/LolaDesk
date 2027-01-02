@@ -1054,6 +1054,11 @@ async function loadWa(){
     if(own){
       const name = { owner_update:'Notices to owners', support_reply:'Support replies' }, say = { APPROVED:'approved', REJECTED:'rejected by Meta' };
       const t = (j.templates||[]).filter(x=>x.waba_id === own.waba_id && name[x.name]);
+      if(!own.hears || !own.sends){
+        pill.className = 'pill trial'; pill.textContent = 'Needs a fix';
+        el.innerHTML = `<strong style="color:var(--text)">${esc(own.number)}</strong> is on WhatsApp, but ${own.hears ? 'Lola can’t send from it yet' : 'messages aren’t reaching Lola yet'}.<div style="margin-top:14px"><button class="cta" style="margin:0;padding:12px 22px" onclick="channelAction('use_for_loladesk',this,{phone_number:'${esc(own.number)}'})">Fix it</button></div>` + (own.problem && own.problem !== 'goes_elsewhere' ? `<p class="muted" style="margin-top:12px">Telnyx said: ${esc(own.problem)}</p>` : '');
+        return;
+      }
       pill.className = 'pill active'; pill.textContent = 'Connected';
       el.innerHTML = `Lola answers WhatsApp on <strong style="color:var(--text)">${esc(own.number)}</strong>.` +
         t.map(x=>`<div style="display:flex;justify-content:space-between;gap:12px;margin-top:10px"><span>${name[x.name]}</span><span>${say[x.status]||'waiting for Meta'}</span></div>`).join('') +
