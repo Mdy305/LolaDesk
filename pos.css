@@ -453,3 +453,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Thumb-sized on touch screens */
 @media (pointer:coarse){ .btn-ghost{min-height:44px} }
+
+/* Member line, client search, and rows that hide themselves */
+[hidden] { display: none !important; }
+.pos-member { font-size: 12.5px; color: var(--pos-success); line-height: 1.4; margin-top: 2px; }
+.pos-member:empty { display: none; }
+.client-hit { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; margin-bottom: 6px; background: var(--pos-panel-2); border: 1px solid var(--pos-line); border-radius: 12px; }
+.client-hit span { color: var(--pos-ink-mute); font-size: 13px; }
+@media (max-width: 900px) {
+  .pos-body { grid-template-columns: minmax(0, 1fr); }
+  .pos-cart { max-height: none; }
+  .pos-head { padding-left: 16px; padding-right: 16px; }
+  .tip-row { flex-wrap: wrap; gap: 8px; }
+  .tip-controls { flex-wrap: wrap; }
+}
+.pos-client-row .btn-ghost, #btnAssignClient { white-space: nowrap; flex: 0 0 auto; }
+@media (max-width: 900px) { .pos-body { height: auto; } .pos-cart { height: auto; overflow: visible; padding-bottom: 96px; } }
+/* Phone: the whole page scrolls (the fixed desktop height cut off the payment buttons) */
+@media (max-width: 900px) { html body { overflow-x: hidden; overflow-y: auto; } .pos { height: auto; min-height: 100dvh; } .pos-grid, .pos-cart-items { overflow: visible; max-height: none; min-height: 0; } }

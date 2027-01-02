@@ -35,7 +35,7 @@
 
   // ── Boot ────────────────────────────────────────────────
   async function boot() {
-    await Promise.all([loadClient(), loadAppointments(), loadFormulas(), loadNotes(), loadConversations(), loadPhotos(), loadPayments(), loadTenant()]);
+    await Promise.all([loadClient(), loadAppointments(), loadFormulas(), loadNotes(), loadConversations(), loadPhotos(), loadPayments(), loadTenant(), loadMember()]);
     // Her real last visit is her latest past appointment (a stored field can lag).
     if (state.client && state.appointments.length) {
       const past = state.appointments.map(a => new Date(a.start_time || a.starts_at)).filter(d => !isNaN(d) && d <= Date.now()).sort((a, b) => b - a)[0];
@@ -97,6 +97,10 @@
       notes: row.notes || '',
       raw: row,
     };
+  }
+
+  async function loadMember() {
+    try { const r = await fetch('/api/pos/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId, items: [] }) }); if (r.ok) state.member = (await r.json()).quote?.membership || null; } catch (_) {}
   }
 
   async function loadAppointments() {
@@ -201,6 +205,7 @@
     const tagsEl = document.getElementById('cpTags');
     const tagsOut = [];
     if (c.vip) tagsOut.push('<span class="tag vip">VIP</span>');
+    if (state.member) tagsOut.push(`<span class="tag">${esc(state.member.name)} member${state.member.entitled ? '' : ' · payment failed'}</span>`);
     if (c.visit_count >= 10) tagsOut.push('<span class="tag regular">Regular</span>');
     if (c.visit_count === 0 || c.visit_count === 1) tagsOut.push('<span class="tag new">New</span>');
     const d = daysAgo(c.last_visit_at);
@@ -499,6 +504,7 @@
     const cents = Math.round(parseFloat(amt) * 100);
     if (!Number.isFinite(cents) || cents <= 0) { alert('Bad amount.'); return; }
     try {
+      if (!state.client.phone) { alert('Add a mobile number first.'); return; }
       const r = await fetch('/api/pos/charge', {
         method: 'POST', headers: {'Content-Type':'application/json'}, credentials: 'include',
         body: JSON.stringify({
@@ -510,7 +516,7 @@
         })
       });
       const d = await r.json();
-      if (r.ok && d.ok !== false) alert('Deposit link sent.');
+      if (r.ok && d.ok !== false) alert(d.data?.texted ? 'Deposit link sent.' : 'The text didn’t go out. Send them this link: ' + (d.data?.url || ''));
       else alert('Failed: ' + (d.error || r.status));
     } catch (err) { alert('Error: ' + err.message); }
   }

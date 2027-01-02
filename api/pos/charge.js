@@ -1,132 +1,60 @@
-// POST /api/pos/charge
-// Body: { items, subtotal_cents, tax_cents, tip_cents, total_cents, payment_method: 'card'|'link', client, delivery? }
-// For 'card' → creates a PaymentIntent on the tenant's connected Stripe account.
-// For 'link' → creates a Stripe Payment Link and SMS/emails it to the client.
+// POST /api/pos/charge — take a card payment at checkout. The money always goes to the salon's own account.
+// Body: { sale_id, payment_method: 'card' | 'saved' | 'link', reader_id?, client, booking_id?, items, tip_cents, tax_rate, total_cents, delivery? }
+//   card   → the paired Stripe reader    saved → the client's card on file    link → a pay page sent by text
+// The server works the total out again (membership, deposit) and refuses if it isn't what the screen showed.
+import { posAuth } from '../lib/pos-auth.js';
+import { openSale, settleSale } from '../lib/register.js';
+import { connectedDestination, createPaymentLink } from '../lib/stripe.js';
+
 export default async function handler(req, res) {
-  let cors, jsonBody, bearer, getUserFromToken, resolveTenantForUser, dbFn, stripeFor, connectAccount;
+  const a = await posAuth(req, res, 'POST'); if (!a) return;
+  const { c, tenant, user, body } = a;
   try {
-    ({ cors, jsonBody } = await import('../lib/cors.js'));
-    ({ bearer, getUserFromToken } = await import('../lib/auth.js'));
-    ({ resolveTenantForUser } = await import('../lib/tenant-access.js'));
-    ({ db: dbFn } = await import('../lib/db.js'));
-    ({ stripeFor, connectAccount } = await import('../lib/stripe.js'));
-  } catch (e) { return res.status(500).json({ ok: false, error: 'import_failed', message: String(e?.message || e) }); }
+    const method = String(body.payment_method || 'card').toLowerCase() === 'tap' ? 'card' : String(body.payment_method || 'card').toLowerCase();
+    if (!['card', 'saved', 'link'].includes(method)) return res.status(400).json({ ok: false, error: 'Choose how the client is paying.' });
+    if (!process.env.STRIPE_SECRET_KEY || !(await connectedDestination(tenant.id))) return res.status(400).json({ ok: false, error: 'Turn on payments first (Growth → Payments), so card money goes to your bank.', code: 'not_connected' });
+    if (method === 'card' && !body.reader_id) return res.status(400).json({ ok: false, error: 'Pair a card reader first, or send a payment link.' });
+    const phone = String(body.delivery?.phone || '').trim();
+    if (method === 'link' && !phone) return res.status(400).json({ ok: false, error: 'Add the client’s mobile number to text the link.' });
 
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
-  try {
-    if (cors && cors(req, res)) return;
-    const user = await getUserFromToken(bearer(req));
-    if (!user) return res.status(401).json({ ok: false, error: 'not_authenticated' });
-    const tenant = await resolveTenantForUser(user);
-    if (!tenant?.id) return res.status(404).json({ ok: false, error: 'no_tenant' });
+    const o = await openSale(c, tenant, user, body, method);
+    if (o.error) return res.status(o.code).json({ ok: false, error: o.error, quote: o.quote });
+    const sale = o.sale, out = (x = {}) => res.json({ ok: true, data: { id: sale.id, stripe_id: sale.stripe_id, url: sale.payment_link_url, method, total_cents: sale.total_cents, reader_id: body.reader_id || null, ...x } });
+    if (sale.status === 'paid') return out({ status: 'paid' });
+    const save = (patch) => c.from('pos_transactions').update(patch).eq('id', sale.id);
+    const description = sale.items.slice(0, 3).map((i) => i.name).join(', ') + (sale.items.length > 3 ? ` +${sale.items.length - 3}` : '');
+    const md = { sale_id: sale.id, payment_method: method, client_id: sale.client_id || '', client_name: (sale.client_name || 'Walk-in').slice(0, 128), booking_id: sale.booking_id || '', tip_cents: String(sale.tip_cents) };
 
-    const body = (jsonBody ? jsonBody(req) : null) || {};
-    const items = Array.isArray(body.items) ? body.items : [];
-    const total = parseInt(body.total_cents, 10) || 0;
-    if (total < 50) return res.status(400).json({ ok: false, error: 'total_too_small' });
-    const method = (body.payment_method || 'card').toLowerCase();
-    const client = body.client || null;
-
-    const account = await connectAccount(tenant.id);
-    if (!account) return res.status(400).json({ ok: false, error: 'not_connected', hint: 'Connect Stripe in Banking first.' });
-
-    const s = stripeFor(tenant.id, account.stripe_account_id);
-    const description = items.slice(0, 3).map(i => i.name).join(', ') + (items.length > 3 ? ` +${items.length - 3}` : '');
-    const metadata = {
-      tenant_id: tenant.id,
-      pos_sale: 'true',
-      payment_method: method,
-      subtotal_cents: String(body.subtotal_cents || 0),
-      tax_cents: String(body.tax_cents || 0),
-      tip_cents: String(body.tip_cents || 0),
-      total_cents: String(total),
-      client_id: client?.id || '',
-      client_name: (client?.name || 'Walk-in').slice(0, 128),
-    };
-
-    let saleId = null, stripeId = null, url = null;
-
-    if (method === 'link') {
-      // Create a Stripe Payment Link + deliver it
-      const line_items = items.map(i => ({
-        quantity: i.qty,
-        price_data: {
-          currency: 'usd',
-          product_data: { name: i.name },
-          unit_amount: i.price_cents,
-        }
-      }));
-      // Tax + tip added as ad-hoc line items
-      if (parseInt(body.tax_cents, 10) > 0) {
-        line_items.push({ quantity: 1, price_data: { currency: 'usd', product_data: { name: 'Tax' }, unit_amount: body.tax_cents } });
-      }
-      if (parseInt(body.tip_cents, 10) > 0) {
-        line_items.push({ quantity: 1, price_data: { currency: 'usd', product_data: { name: 'Tip' }, unit_amount: body.tip_cents } });
-      }
-      const link = await s.paymentLink(line_items, { metadata });
-      stripeId = link.id;
-      url = link.url;
-    } else if (method === 'card' || method === 'tap') {
-      // The front-desk reader (lib/terminal.js): the sale goes straight to the paired
-      // reader; the money goes to the salon's account with LolaDesk's fee. The row is
-      // 'pending_card' until the reader reports paid (status poll or webhook).
-      if (!body.reader_id) return res.status(400).json({ ok: false, error: 'Pair a card reader first, or send a payment link.' });
+    if (method === 'card') {
+      if (o.replay && sale.stripe_id) return out({ status: sale.status });
       const { startReaderSale } = await import('../lib/terminal.js');
-      const sale = await startReaderSale(tenant, { readerId: body.reader_id, amountCents: total, description, metadata: { client_id: client?.id || '', client_name: (client?.name || 'Walk-in').slice(0, 128), tip_cents: String(body.tip_cents || 0) } });
-      if (!sale.ok) return res.status(400).json({ ok: false, error: sale.say });
-      stripeId = sale.payment_intent;
-    } else {
-      // Other methods: PaymentIntent confirmed elsewhere.
-      const pi = await s.createPaymentIntent({
-        amount: total,
-        currency: 'usd',
-        description,
-        metadata,
-        confirm: false,   // client confirms at the reader
-      });
-      stripeId = pi.id;
+      const r = await startReaderSale(tenant, { readerId: body.reader_id, amountCents: sale.total_cents, description, metadata: md });
+      if (!r.ok) { await save({ status: 'failed' }); return res.status(400).json({ ok: false, error: r.say, retry: true }); }
+      sale.stripe_id = r.payment_intent;
+      await save({ stripe_id: r.payment_intent, status: 'pending_card' });
+      return out({ status: 'pending_card' });
     }
-
-    // Ledger row
-    try {
-      const { data: inserted, error } = await dbFn().from('pos_transactions').insert({
-        tenant_id: tenant.id,
-        stripe_id: stripeId,
-        payment_method: method,
-        subtotal_cents: parseInt(body.subtotal_cents, 10) || 0,
-        tax_cents: parseInt(body.tax_cents, 10) || 0,
-        tip_cents: parseInt(body.tip_cents, 10) || 0,
-        total_cents: total,
-        items,
-        client_id: client?.id || null,
-        client_name: client?.name || null,
-        client_phone: client?.phone || null,
-        client_email: client?.email || null,
-        status: method === 'link' ? 'pending_link' : 'pending_card',
-        cashier_user_id: user.id || null,
-        payment_link_url: url,
-      }).select().single();
-      if (error) throw error;
-      saleId = inserted.id;
-    } catch (e) {
-      console.warn('[pos/charge] ledger insert failed', e?.message);
+    if (method === 'saved') {
+      const { chargeSavedCard } = await import('../lib/card-on-file.js');
+      const r = await chargeSavedCard({ tenantId: tenant.id, clientId: sale.client_id, amountCents: sale.total_cents, description, metadata: { ...md, pos_sale: 'true' }, idempotencyKey: 'pos_' + sale.id }, c);
+      if (r.ok) { await settleSale(c, { saleId: sale.id, stripeId: r.id, patch: { card_last4: r.last4 || null } }); return out({ status: 'paid', stripe_id: r.id, last4: r.last4 }); }
+      // Not sure it went through: keep the sale open. Trying again uses the same key, so it can't charge twice.
+      if (r.uncertain) return res.status(202).json({ ok: false, uncertain: true, error: 'The bank hasn’t answered yet. Tap “Try again” to check: the client can’t be charged twice.' });
+      await save({ status: 'failed' });
+      return res.status(402).json({ ok: false, retry: true, error: r.reason === 'no_card' ? 'This client has no saved card.' : 'The bank declined the saved card. Use another way to pay.' });
     }
-
-    // If link mode, fire off delivery best-effort
-    if (method === 'link' && url) {
-      const delivery = body.delivery || {};
-      try {
-        if (delivery.phone) {
-          const sms = await import('../lib/sms.js').catch(() => null);
-          if (sms?.sendSms) await sms.sendSms({ tenant, to: delivery.phone, body: `Your payment: ${url}` });
-        }
-      } catch (_) {}
-      // email delivery could go here if you have api/lib/email-templates.js + a sender.
+    if (!sale.payment_link_url) {
+      const link = await createPaymentLink({ amountCents: sale.total_cents, description: description || 'Salon visit', tenantId: tenant.id, metadata: { ...md, kind: 'pos_link', pos_sale: 'true' }, successUrl: `${String(process.env.APP_URL || 'https://www.loladesk.com').replace(/\/+$/, '')}/paid?sale=1&salon=${encodeURIComponent(tenant.name || '')}` });
+      Object.assign(sale, { payment_link_url: link.url, stripe_id: link.id });
+      const w = await save({ stripe_id: link.id, payment_link_url: link.url, status: 'pending_link' });
+      if (w.error) return res.status(500).json({ ok: false, error: 'The link couldn’t be saved, so it wasn’t sent. Try again.' });
     }
-
-    return res.json({ ok: true, data: { id: saleId, stripe_id: stripeId, url, method, reader_id: body.reader_id || null } });
+    const { sendSms } = await import('../lib/sms.js');
+    const sent = await sendSms({ tenant, to: phone, text: `${tenant.name || 'Your salon'}: your total is $${(sale.total_cents / 100).toFixed(2)}. Pay securely here: ${sale.payment_link_url}` }).catch(() => null);
+    const texted = !!sent && !sent.skipped && !sent.failed;
+    return out({ status: 'pending_link', texted });
   } catch (e) {
-    console.error('[pos/charge]', e?.message);
-    return res.status(500).json({ ok: false, error: String(e?.message || e) });
+    console.error('[pos/charge]', String(e?.message || e).slice(0, 200));
+    return res.status(500).json({ ok: false, error: 'Something went wrong. Check Payments before charging again.' });
   }
 }

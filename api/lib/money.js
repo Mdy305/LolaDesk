@@ -129,7 +129,7 @@ export async function payOut(tenantId, { c = db(), api = null, idempotencyKey = 
 }
 
 // ── Transactions: every payment LolaDesk took for the salon, in detail ──────
-const KIND_LABEL = { deposit: 'Booking deposit', no_show_fee: 'No-show fee', pos: 'Card at the front desk', link: 'Pay link', payment: 'Payment' };
+const KIND_LABEL = { deposit: 'Booking deposit', no_show_fee: 'No-show fee', pos: 'Card at the front desk', link: 'Pay link', saved: 'Saved card at checkout', payment: 'Payment' };
 
 /** Pure: one Stripe PaymentIntent (with latest_charge) → the row the salon sees. Exported for tests. */
 export function txFromIntent(pi, { source = 'platform' } = {}) {
@@ -138,7 +138,7 @@ export function txFromIntent(pi, { source = 'platform' } = {}) {
   const pmd = ch.payment_method_details || {};
   const card = pmd.card_present || pmd.card || pmd.interac_present || {};
   const wallet = pmd.card?.wallet?.type || null;
-  const kind = md.pos_sale === 'true' ? (md.payment_method === 'link' ? 'link' : 'pos') : (md.kind === 'no_show_fee' ? 'no_show_fee' : md.kind === 'deposit' ? 'deposit' : 'payment');
+  const kind = md.pos_sale === 'true' ? (md.payment_method === 'link' ? 'link' : md.payment_method === 'saved' ? 'saved' : 'pos') : (md.kind === 'no_show_fee' ? 'no_show_fee' : md.kind === 'deposit' ? 'deposit' : 'payment');
   const amount = Number(pi.amount_received || (pi.status === 'succeeded' ? pi.amount : 0)) || 0;
   const refunded = Number(ch.amount_refunded) || 0;
   const fee = source === 'platform' ? (Number(pi.application_fee_amount) || 0) : 0;
@@ -228,7 +228,7 @@ export async function refundTransaction(tenantId, paymentIntentId, { c = db(), a
   try {
     const params = { payment_intent: pi.id, ...(pi.transfer_data?.destination ? { reverse_transfer: true } : {}), metadata: { tenant_id: tenantId, by: 'owner' } };
     const r = await s.refunds.create(params, { ...(opts || {}), idempotencyKey: 'owner_refund_' + pi.id });
-    try { await c.from('pos_transactions').update({ status: 'refunded', refunded_at: new Date().toISOString(), refunded_amount_cents: r.amount }).eq('stripe_id', pi.id); } catch (_) {}
+    { const { unsettleSale } = await import('./register.js'); await unsettleSale(c, pi.id, r.amount); }
     return { ok: true, say: `Refunded ${usd(r.amount)}. It reaches the client's card in 5–10 days.` };
   } catch (e) { return { ok: false, say: `Stripe didn't refund it: ${String(e?.message || e).slice(0, 140)}` }; }
 }

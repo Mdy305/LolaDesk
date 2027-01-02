@@ -1,51 +1,21 @@
-// POST /api/pos/cash
-// Body: same as /charge, plus given_cents.
+// POST /api/pos/cash — a sale with no card: cash, or nothing left to pay (covered by a membership or deposit).
+// Body: same as /api/pos/charge, payment_method 'cash' | 'covered', plus given_cents for cash.
+import { posAuth } from '../lib/pos-auth.js';
+import { openSale, settleSale } from '../lib/register.js';
+
 export default async function handler(req, res) {
-  let cors, jsonBody, bearer, getUserFromToken, resolveTenantForUser, dbFn;
+  const a = await posAuth(req, res, 'POST'); if (!a) return;
+  const { c, tenant, user, body } = a;
   try {
-    ({ cors, jsonBody } = await import('../lib/cors.js'));
-    ({ bearer, getUserFromToken } = await import('../lib/auth.js'));
-    ({ resolveTenantForUser } = await import('../lib/tenant-access.js'));
-    ({ db: dbFn } = await import('../lib/db.js'));
-  } catch (e) { return res.status(500).json({ ok: false, error: 'import_failed', message: String(e?.message || e) }); }
-
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
-  try {
-    if (cors && cors(req, res)) return;
-    const user = await getUserFromToken(bearer(req));
-    if (!user) return res.status(401).json({ ok: false, error: 'not_authenticated' });
-    const tenant = await resolveTenantForUser(user);
-    if (!tenant?.id) return res.status(404).json({ ok: false, error: 'no_tenant' });
-
-    const body = (jsonBody ? jsonBody(req) : null) || {};
-    const total = parseInt(body.total_cents, 10) || 0;
-    if (total <= 0) return res.status(400).json({ ok: false, error: 'total_required' });
-    const given = parseInt(body.given_cents, 10) || total;
-    const change = Math.max(0, given - total);
-
-    const { data, error } = await dbFn().from('pos_transactions').insert({
-      tenant_id: tenant.id,
-      payment_method: 'cash',
-      subtotal_cents: parseInt(body.subtotal_cents, 10) || 0,
-      tax_cents: parseInt(body.tax_cents, 10) || 0,
-      tip_cents: parseInt(body.tip_cents, 10) || 0,
-      total_cents: total,
-      cash_given_cents: given,
-      cash_change_cents: change,
-      items: body.items || [],
-      client_id: body.client?.id || null,
-      client_name: body.client?.name || null,
-      client_phone: body.client?.phone || null,
-      client_email: body.client?.email || null,
-      status: 'paid',
-      cashier_user_id: user.id || null,
-      paid_at: new Date().toISOString()
-    }).select().single();
-    if (error) throw error;
-
-    return res.json({ ok: true, data });
+    const method = body.payment_method === 'covered' ? 'covered' : 'cash';
+    const total = Math.round(Number(body.total_cents) || 0), given = Math.round(Number(body.given_cents) || 0) || total;
+    if (method === 'cash' && given < total) return res.status(400).json({ ok: false, error: `That’s $${((total - given) / 100).toFixed(2)} short.` });
+    const o = await openSale(c, tenant, user, body, method);
+    if (o.error) return res.status(o.code).json({ ok: false, error: o.error, quote: o.quote });
+    const sale = await settleSale(c, { saleId: o.sale.id, patch: method === 'cash' ? { cash_given_cents: given, cash_change_cents: given - total } : {} });
+    return res.json({ ok: true, data: sale });
   } catch (e) {
-    console.error('[pos/cash]', e?.message);
-    return res.status(500).json({ ok: false, error: String(e?.message || e) });
+    console.error('[pos/cash]', String(e?.message || e).slice(0, 200));
+    return res.status(500).json({ ok: false, error: 'The sale couldn’t be saved. Try again.' });
   }
 }

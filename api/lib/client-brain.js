@@ -107,6 +107,7 @@ export async function clientStory(c, tenant, client, { memoryKey = null, now = D
   if (story.next?.service || story.next?.when) bits.push(`next: ${story.next.service || 'appointment'} on ${new Date(story.next.when).toDateString()}${story.next.stylist ? ' with ' + story.next.stylist : ''}`);
   if (story.formulas.length) bits.push('formula: ' + story.formulas.map((f) => clip(f.formula, 70) + (f.date ? ` (${shortDate(f.date)})` : '')).join(' | '));
   if (story.memories.length) bits.push('remembers: ' + story.memories.join('; '));
+  if (c && tenant?.id && client.id) { try { const { membershipOf, memberBrief } = await import('./memberships.js'); story.membership = await membershipOf(c, tenant.id, client.id, now); const b = memberBrief(story.membership); if (b) bits.push(b); } catch (_) {} }
   if (client.is_vip) bits.push('VIP');
   if (note) bits.push(`note: ${clip(note, 120)}`);
   story.brief = story.first ? `${story.name}${bits.length ? ' — ' + bits.join('; ') : ' (new client)'}` : '';
@@ -173,6 +174,7 @@ export async function answerClient({ tenant, client = null, channel = 'sms', tex
   const fresh = !history.length;
   const d = todayIn(tz, now);
   const greet = fresh ? welcomeBack(story, { salon: tenant?.name }) : '';
+  let sells = ''; try { const { plansForLola } = await import('./memberships.js'); if (!story.membership) sells = await plansForLola(c, tenant, { links: channel !== 'voice' }); } catch (_) {}
   const channelName = { sms: 'text message', whatsapp: 'WhatsApp', instagram: 'Instagram DM', messenger: 'Facebook Messenger', web: 'website chat', voice: 'phone call' }[channel] || channel;
   const system = buildLolaSystemPrompt({ tenant, channel, memoryBlock: buildClientMemoryBlock(story.profile) }) + `
 
@@ -186,7 +188,7 @@ YOU CAN REALLY DO THINGS — use the tools, never pretend:
 - Before booking: their FIRST AND LAST name${phone ? '' : ', their mobile number'} and their email for the confirmation (they may skip it — then pass no_email: true). Read the details back and get a yes.
 - Never say a time is open or that something is booked/moved/cancelled unless a tool just told you so (book_appointment answers booked: true). If it answers booked: false, do what it says.
 - When they tell you something lasting about themselves (a preference, an allergy, a formula their stylist uses), save_memory it — once, quietly.
-${phone || contactPhone ? '' : '- Before booking, ask for their mobile number so the salon can text the confirmation; pass it as client_phone.'}
+${sells ? '- ' + sells + '\n' : ''}${phone || contactPhone ? '' : '- Before booking, ask for their mobile number so the salon can text the confirmation; pass it as client_phone.'}
 ${extra}`.trim();
 
   const msgs = [...history.slice(-10), { role: 'user', content: String(text || '').slice(0, 1500) }];

@@ -58,6 +58,9 @@ export async function buildTenantVariables(tenant, scope = {}) {
     servicesFallback = tenant.services.map(s => s.name + (s.price ? ' $' + s.price : '') + (s.duration ? ' (' + s.duration + ')' : '')).join('; ');
   }
 
+  let knowledge = tenantKnowledgePrompt(tenant);
+  try { const c = db(); if (c && tenant?.id) { const { plansForLola } = await import('./memberships.js'); const m = await plansForLola(c, tenant, { links: false }); if (m) knowledge = knowledge ? knowledge + '\n' + m : m; } } catch (e) { /* never block the voice path */ }
+
   return telnyxSafeVariables({
     tenant_id: tenant.id || '',
     to: toNumber,
@@ -73,7 +76,7 @@ export async function buildTenantVariables(tenant, scope = {}) {
     website_url: tenant.website_url || '',
     gmb_url: tenant.gmb_url || tenant.google_review_url || '',
     maps_url: tenant.gmb_url || '',
-    knowledge: tenantKnowledgePrompt(tenant),
+    knowledge,
     ...memory
   });
 }

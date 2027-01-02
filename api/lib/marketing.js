@@ -46,7 +46,7 @@ export function localHour(date, tz) {
 export const inSendingHours = (date, tz) => { const h = localHour(date, tz); return h >= 9 && h < 20; };
 
 /** Clients in an audience, ready to text (deduped by phone). */
-export async function loadClients(c, tenantId) { return rows(c.from('clients').select('*').eq('tenant_id', tenantId).limit(5000)); }
+export async function loadClients(c, tenantId) { const { allClients } = await import('./all-rows.js'); return allClients(c, tenantId).catch(() => []); }
 export async function recentlyTexted(c, tenantId, now = new Date(), capDays = FREQ_CAP_DAYS) {
   const since = new Date(now.getTime() - Math.max(FREQ_CAP_DAYS, Number(capDays) || FREQ_CAP_DAYS) * 864e5).toISOString();
   const recent = await rows(c.from('lola_campaign_recipients').select('phone').eq('tenant_id', tenantId).eq('status', 'sent').gte('sent_at', since).limit(20000));

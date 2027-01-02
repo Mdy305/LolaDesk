@@ -186,6 +186,7 @@
       </div>
     </div>
 
+    <div id="sqLine" role="status" hidden style="display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--surface);border:.5px solid var(--border);border-radius:16px;padding:14px 18px;margin-bottom:14px;font-size:14px;line-height:1.5;color:var(--text2)"></div>
     <div class="cl-toolbar" role="toolbar" aria-label="Filter and search clients">
       <div class="chip-row" role="tablist" aria-label="Filter clients">
         <button class="chip on" data-filter="all" onclick="setFilter('all')" role="tab" aria-selected="true">All <span class="chip-count" id="cnAll">0</span></button>
@@ -281,6 +282,28 @@
 <script src="lola-notify.js"></script>
 <script src="lola-data.js"></script>
 <script src="sidebar.js"></script>
+<style>#sqLine[hidden]{display:none!important}</style>
+<script>
+// Square: bring every client and their history over, and show how far it got.
+(async function(){
+  try{ await window.LolaAuth.ready; }catch(e){ return; }
+  const box=document.getElementById('sqLine'), H={Authorization:'Bearer '+(window.LolaAuth.token||localStorage.getItem('loladesk_token')||'')};
+  const btn=(t)=>'<button class="btn btn-ghost" id="sqGo">'+t+'</button>';
+  async function show(){
+    let d={}; try{ d=await (await fetch('/api/square-history',{headers:H})).json(); }catch(e){ return; }
+    if(!d.ok) return;
+    if(!d.connected||d.needs_reconnect){ if(!d.owner) return;
+      box.innerHTML=(d.needs_reconnect||d.status!=='not_connected'?'<span>Square needs you to connect again so Lola can read your clients and sales.</span>'+btn('Reconnect Square'):'<span>Using Square? Bring over your clients, their visits and what they spent.</span>'+btn('Connect Square'));
+      box.hidden=false;
+      document.getElementById('sqGo').onclick=async(e)=>{ const b=e.currentTarget; b.disabled=true; try{ const r=await (await fetch('/api/oauth/connect?provider=square&format=json&next=clients',{headers:H})).json(); if(r.url){ location.href=r.url; return; } }catch(x){} b.disabled=false; b.textContent='Try again'; };
+      return; }
+    if(d.done&&!new URLSearchParams(location.search).get('square')){ box.hidden=true; return; }
+    box.innerHTML='<span>'+(d.done?'Your Square history is in: '+d.clients.toLocaleString()+' clients.':'Bringing your Square history: '+d.clients.toLocaleString()+' clients and '+d.sales.toLocaleString()+' sales so far'+(d.back_to?', back to '+new Date(d.back_to+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}):'')+'. It keeps going on its own.')+'</span>';
+    box.hidden=false; if(!d.done) setTimeout(show,60000);
+  }
+  show();
+})();
+</script>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════

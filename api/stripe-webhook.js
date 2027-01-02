@@ -158,6 +158,10 @@ async function tenantForObj(c, obj) {
 
 async function handleAccountEvent(c, event) {
   const obj = event.data?.object || {};
+  // A salon's own client memberships come first: they carry the salon's id too, and must never be
+  // mistaken for the salon's LolaDesk plan. (An error here → 500 → Stripe sends the event again.)
+  const { membershipEvent } = await import('./lib/memberships.js');
+  if (await membershipEvent(c, event)) return;
   switch (event.type) {
     case 'checkout.session.completed': {
       // A booking deposit paid through its Payment Link: pending → paid, and
@@ -165,6 +169,10 @@ async function handleAccountEvent(c, event) {
       if (obj.payment_link && obj.metadata?.kind === 'no_show_fee') {
         // A missed-appointment fee link (cron/no-show-scan) was paid: the salon's Payments row → succeeded.
         try { await c.from('payments').update({ status: 'succeeded', at_risk: false }).eq('stripe_id', obj.payment_link).eq('sub_kind', 'no_show_fee'); } catch (_) {}
+        await deactivatePaymentLink(obj.payment_link);
+      } else if (obj.payment_link && obj.metadata?.kind === 'pos_link') {
+        // A pay link sent from the register: the sale is settled by payment_intent.succeeded (and here, whichever is first).
+        if (obj.payment_status === 'paid') { const { settleSale } = await import('./lib/register.js'); await settleSale(c, { saleId: obj.metadata.sale_id, stripeId: obj.payment_intent || null }); }
         await deactivatePaymentLink(obj.payment_link);
       } else if (obj.payment_link) {
         await depositPaid(c, obj);
@@ -295,7 +303,7 @@ async function handleAccountEvent(c, event) {
       const full = obj.refunded === true || (Number(obj.amount_refunded) >= Number(obj.amount) && Number(obj.amount) > 0);
       if (full) await c.from('deposits').update({ status: 'refunded' }).eq('stripe_payment_intent_id', pi).in('status', ['paid', 'kept', 'refunding', 'disputed', 'flagged']);
       await c.from('payments').update({ refunded: true, status: full ? 'refunded' : 'partially_refunded' }).eq('stripe_id', pi);
-      if (full) { try { await c.from('pos_transactions').update({ status: 'refunded', refunded_at: new Date().toISOString() }).eq('stripe_id', pi); } catch (_) {} }
+      if (full) { const { unsettleSale } = await import('./lib/register.js'); await unsettleSale(c, pi); }
       break;
     }
     // A front-desk reader sale (lib/terminal.js): the checkout row → paid, even if nobody was watching the screen.

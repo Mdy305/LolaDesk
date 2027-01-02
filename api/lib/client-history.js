@@ -44,7 +44,7 @@ async function rows(p) { try { const r = await p; return (r && !r.error && Array
  *   usualService, cadence, dueAt, upcoming, spend, textable}>
  */
 export async function clientHistory(c, tenantId, { now = new Date(), clients = null } = {}) {
-  const all = clients || await rows(c.from('clients').select('*').eq('tenant_id', tenantId).limit(5000));
+  const all = clients || await (await import('./all-rows.js')).allClients(c, tenantId).catch(() => []);
   const since = new Date(now.getTime() - 400 * DAY).toISOString();
   const [bookings, services] = await Promise.all([
     rows(c.from('bookings').select('client_id,service_id,start_time,status,total_amount').eq('tenant_id', tenantId).gte('start_time', since).limit(20000)),
